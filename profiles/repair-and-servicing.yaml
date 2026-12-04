@@ -1,0 +1,147 @@
+industry: Repair and Servicing
+slug: repair-and-servicing
+sub_types:
+  mobile and laptop repair: 1.0
+  refurbisher: 0.9
+  appliance service centre: 0.9
+  two-wheeler service: 0.85
+  medical-equipment repair: 0.8
+  watch repair: 0.7
+  shoe repair: 0.6
+  laundry: 0.3
+queries:
+  - mobile repair shop {locality}
+  - mobile phone service centre {locality}
+  - chip level mobile repair {locality}
+  - iPhone repair {locality}
+  - laptop repair {locality}
+  - laptop chip level repair {locality}
+  - MacBook repair {locality}
+  - computer repair service {locality}
+  - refurbished mobile phones {locality}
+  - refurbished laptops {locality}
+  - AC repair and service {locality}
+  - washing machine repair {locality}
+  - refrigerator repair {locality}
+  - home appliance service centre {locality}
+  - microwave oven repair {locality}
+  - TV repair service {locality}
+  - RO water purifier service {locality}
+  - bike service centre {locality}
+  - two wheeler service {locality}
+  - scooter repair {locality}
+  - electric scooter service {locality}
+  - bicycle repair shop {locality}
+  - watch repair {locality}
+  - shoe repair {locality}
+  - sneaker cleaning and restoration {locality}
+  - medical equipment repair {locality}
+  - biomedical equipment service {locality}
+  - camera repair {locality}
+  - printer repair {locality}
+  - electronics repair shop {locality}
+localities:
+  Delhi NCR:
+    - Nehru Place, New Delhi
+    - Gaffar Market, Karol Bagh, New Delhi
+    - Lajpat Rai Market, Chandni Chowk, Delhi
+    - Laxmi Nagar, Delhi
+    - Rajouri Garden, Delhi
+    - Saket, New Delhi
+    - Dwarka, New Delhi
+    - Rohini, Delhi
+    - Gurugram Sector 14
+    - DLF Phase 3, Gurugram
+    - Sector 18, Noida
+    - Indirapuram, Ghaziabad
+  Hyderabad:
+    - Ameerpet, Hyderabad
+    - Koti, Hyderabad
+    - Abids, Hyderabad
+    - Chenoy Trade Centre, Secunderabad
+    - Madhapur, Hyderabad
+    - Kukatpally, Hyderabad
+    - Dilsukhnagar, Hyderabad
+    - Gachibowli, Hyderabad
+    - Mehdipatnam, Hyderabad
+    - Begumpet, Hyderabad
+tasks:
+  mobile and laptop repair:
+    - replacing phone screens and batteries
+    - micro-soldering motherboard components
+    - diagnosing and replacing charging ports
+  refurbisher:
+    - disassembling and grading used phones
+    - replacing housings and screens
+    - testing and repackaging devices
+  appliance service centre:
+    - servicing AC indoor and outdoor units
+    - replacing washing machine drums and motors
+    - gas charging and repairing refrigerators
+  two-wheeler service:
+    - engine oil change and tune-up
+    - brake and clutch overhaul
+    - chain and sprocket replacement
+  medical-equipment repair:
+    - calibrating patient monitors
+    - repairing ultrasound probes
+    - board-level repair of infusion pumps
+  watch repair:
+    - replacing watch batteries and straps
+    - servicing mechanical movements
+  shoe repair:
+    - resoling and stitching shoes
+    - cleaning and restoring sneakers
+  laundry:
+    - stain removal by hand
+    - steam pressing garments
+decision_titles:
+  - Founder
+  - Owner
+  - Proprietor
+  - Director
+  - CEO
+  - COO
+  - Head of Operations
+  - Operations Manager
+  - Centre Manager
+positive_keywords:
+  - chip level
+  - soldering
+  - motherboard
+  - service centre
+  - workshop
+  - technicians
+  - authorised service
+  - refurbish
+  - doorstep
+  - same day repair
+negative_keywords:
+  - wholesale
+  - wholesaler
+  - distributor
+  - accessories only
+  - training institute
+  - academy
+  - course
+  - spare parts dealer
+  - showroom only
+angle: The business is paid for the hours we record, its technicians keep working as normal, and it takes 1-2 days with a small camera on a cap.
+voice_language:
+  Delhi NCR: hi-IN
+  Hyderabad: hi-IN
+weights:
+  sites: 0.30
+  skill: 0.25
+  size: 0.20
+  fast_yes: 0.15
+  contactability: 0.10
+default_techs_per_site:
+  mobile and laptop repair: 4
+  refurbisher: 12
+  appliance service centre: 8
+  two-wheeler service: 6
+  medical-equipment repair: 5
+  watch repair: 2
+  shoe repair: 2
+  laundry: 6
