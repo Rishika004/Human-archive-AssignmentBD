@@ -111,7 +111,9 @@ def run_voice_notes(run, profile, store, settings, llm, client, *, live: bool, o
         folder.mkdir(parents=True, exist_ok=True)
         ogg = make_audio(script, profile.voice_language.get(b.city, "hi-IN"), folder / f"{b.id}.ogg")
         url = host_audio(ogg, settings, client)
-        msg_id = send_voice_note(to, url, None, settings, client)
+        note = (f"{settings.sender_name}, {settings.sender_org}: 1-2 day paid recording of hands-on work at {b.name}. "
+                "Reply here if interested, or reply STOP and we won't message again.")
+        msg_id = send_voice_note(to, url, note, settings, client)
         now = datetime.now(timezone.utc)
         store.add_message(Message(id=new_id(), contact_id=primary.id, business_id=b.id, channel="whatsapp_voice",
                                   step=0, body=script, approved=True, sent_at=now, real_recipient=real,

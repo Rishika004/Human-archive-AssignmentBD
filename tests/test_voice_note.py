@@ -86,6 +86,7 @@ def test_sends_only_to_test_phone_and_only_verified(store, fake_llm, tmp_path):
     bodies = [json.loads(cl.request.content) for cl in send.calls]
     assert bodies[0] == {"to": "+919999999999", "audioUrl": "https://wasenderapi.com/media/x.ogg"}
     assert all(b["to"] == "+919999999999" for b in bodies)
+    assert len(bodies) == 2 and "STOP" in bodies[1]["text"]
     m = [m for m in store.messages(run.id) if m.channel == "whatsapp_voice"][0]
     assert m.real_recipient == "+919000000000" and m.actual_recipient == "+919999999999" and m.external_id == "7"
     assert (tmp_path / run.id / "voice" / "b1.ogg").exists()

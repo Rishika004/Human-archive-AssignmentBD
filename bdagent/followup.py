@@ -47,7 +47,7 @@ def _check_replies(run, store, senders, now, echo) -> None:
 def _callflow(run, store, settings, client, now, live, echo) -> int:
     from .extras import callflow as cf
 
-    if not cf.callflow_enabled(settings) or client is None:
+    if run.counters.get("handoff") != "callflow" or not cf.callflow_enabled(settings) or client is None:
         return 0
     pushed = 0
     msgs = store.messages(run.id)

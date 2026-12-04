@@ -29,11 +29,6 @@ class Settings(BaseSettings):
     unipile_account_id: str | None = None
     # Extra A
     wasender_api_key: str | None = None
-    s3_endpoint: str | None = None
-    s3_bucket: str | None = None
-    s3_access_key: str | None = None
-    s3_secret_key: str | None = None
-    s3_public_base_url: str | None = None
     # Extra B
     callflow_api_key: str | None = None
     callflow_base_url: str = "https://api.callflow.ai"

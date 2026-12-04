@@ -109,6 +109,7 @@ def test_callflow_day2_push_for_high_priority(store, settings_with_tests):
     run = _setup(store)
     s = settings_with_tests.model_copy(update={"callflow_api_key": "ck", "callflow_campaign_id": "cmp",
                                                "callflow_base_url": "https://cf.test"})
+    store.set_counter(run.id, "handoff", "callflow")
     respx.post("https://cf.test/v1/campaigns/cmp/leads").mock(return_value=httpx.Response(202, json={"leadId": "L1"}))
     respx.get("https://cf.test/v1/leads/L1/result").mock(return_value=httpx.Response(200, json={"data": {
         "disposition": "goal_achieved", "analysis": {"evaluation": {}, "extraction": {}}}}))
@@ -123,3 +124,16 @@ def test_callflow_day2_push_for_high_priority(store, settings_with_tests):
                            senders={"email": FakeEmail(), "linkedin": FakeLinkedIn()}, sleep=lambda s: None)
     assert any(e.type == "callflow_goal" for e in store.events("b"))
     assert all(m.cancelled for m in store.messages(run.id) if not m.sent_at)  # goal reached → stop
+
+
+@respx.mock
+def test_callflow_needs_handoff_flag_on_run(store, settings_with_tests):
+    _setup(store)
+    s = settings_with_tests.model_copy(update={"callflow_api_key": "ck", "callflow_campaign_id": "cmp",
+                                               "callflow_base_url": "https://cf.test"})
+    route = respx.post("https://cf.test/v1/campaigns/cmp/leads").mock(
+        return_value=httpx.Response(202, json={"leadId": "L1"}))
+    with httpx.Client() as c:
+        run_followup(store, s, Config(), live=False, simulate_days=2, now=NOW, client=c,
+                     senders={"email": FakeEmail(), "linkedin": FakeLinkedIn()}, sleep=lambda s: None)
+    assert not route.called

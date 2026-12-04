@@ -91,6 +91,10 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
     if not resume:
         run = store.create_run(industry, ", ".join(cities) if len(cities) > 1 else cities[0])
         echo(f"Run {run.id} started. If anything stops it: bdagent run --resume {run.id}")
+    if handoff:
+        if handoff != "callflow":
+            raise StageError("setup", f"unknown --handoff '{handoff}' (only 'callflow' is supported)")
+        store.set_counter(run.id, "handoff", "callflow")
     retry = f"bdagent run --resume {run.id}" + (" --offline" if offline else "")
     search_fn = cached_search(store, offline=offline, search=search or text_search)
     own_client = client is None
