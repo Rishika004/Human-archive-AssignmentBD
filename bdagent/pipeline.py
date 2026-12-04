@@ -146,4 +146,8 @@ def _after_rank(run, profile, store, settings, config, llm, client, stage, echo,
 
 
 def _send(run, store, settings, config, client, stage, echo, **opts) -> None:
-    """Sending plugs in here (Task 13)."""
+    from .send import send_due
+
+    counts = stage("send", lambda: send_due(run, store, settings, config, live=opts["live"], client=client, echo=echo))
+    where = "REAL businesses" if opts["live"] else "your TEST_* contacts (safe mode)"
+    echo(f"Sent to {where}: {counts}")

@@ -1,0 +1,108 @@
+"""Sends approved messages that are due, within daily caps, to TEST_* contacts unless live."""
+from __future__ import annotations
+
+import random
+import time
+from datetime import datetime, timedelta, timezone
+
+from ..models import Event
+from ..safety import resolve_recipient
+
+CAP_FIELD = {"email": "email_per_day", "linkedin_invite": "invites_per_day", "linkedin_dm": "messages_per_day"}
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def default_senders(settings, client) -> dict:
+    from pathlib import Path
+
+    out = {}
+    if Path(settings.gmail_credentials_file).exists() or Path(settings.gmail_token_file).exists():
+        from .gmail import GmailSender
+        out["email"] = GmailSender(settings)
+    if settings.unipile_api_key and settings.unipile_dsn and settings.unipile_account_id:
+        from .unipile import UnipileSender
+        out["linkedin"] = UnipileSender(settings, client)
+    return out
+
+
+def send_due(run, store, settings, config, *, live: bool, now: datetime | None = None, senders: dict | None = None,
+             client=None, sleep=time.sleep, echo=lambda *a, **k: None) -> dict[str, int]:
+    now = _aware(now or datetime.now(timezone.utc))
+    if live:  # refuse up front, before anything leaves
+        resolve_recipient("email", "check", settings, True)
+    senders = senders if senders is not None else default_senders(settings, client)
+    counts = {"email": 0, "linkedin_invite": 0, "linkedin_dm": 0, "capped": 0, "skipped": 0}
+    msgs = store.messages(run.id)
+    sent_today = {k: 0 for k in CAP_FIELD}
+    for m in msgs:
+        if m.sent_at and _aware(m.sent_at).date() == now.date() and m.channel in sent_today:
+            sent_today[m.channel] += 1
+    biz = {b.id: b for b in store.businesses(run.id)}
+    by_biz: dict[str, list] = {}
+    for m in msgs:
+        by_biz.setdefault(m.business_id, []).append(m)
+    order = sorted((m for m in msgs if m.channel in CAP_FIELD and m.approved and not m.cancelled and not m.sent_at),
+                   key=lambda m: (biz[m.business_id].rank or 10**6, m.step, m.channel))
+    first = True
+
+    def event(m, type_, **payload):
+        store.add_event(Event(message_id=m.id, business_id=m.business_id, type=type_, payload=payload, at=now))
+
+    for m in order:
+        sent = [x for x in by_biz[m.business_id] if x.sent_at]
+        day0 = min((_aware(x.sent_at) for x in sent), default=now)
+        if day0 + timedelta(days=m.step) > now:
+            continue
+        cap = getattr(config.caps, CAP_FIELD[m.channel])
+        if sent_today[m.channel] >= cap:
+            counts["capped"] += 1
+            continue
+        contact = next((c for c in store.contacts(m.business_id) if c.id == m.contact_id), None)
+        kind = "email" if m.channel == "email" else "linkedin"
+        real = (contact.email if kind == "email" else contact.linkedin_url) if contact else None
+        if real and store.is_suppressed(real):
+            m.cancelled = True
+            store.update_message(m)
+            event(m, "suppressed", recipient=real)
+            counts["skipped"] += 1
+            continue
+        if live and not real:
+            event(m, "no_address", channel=m.channel)
+            counts["skipped"] += 1
+            continue
+        sender = senders.get(kind)
+        if sender is None:
+            counts["skipped"] += 1
+            continue
+        to = resolve_recipient(kind, real or "", settings, live)
+        if not first:
+            sleep(random.uniform(20, 90))
+        first = False
+        try:
+            if m.channel == "email":
+                thread = next((x.thread_id for x in sent if x.channel == "email" and x.thread_id), None)
+                m.external_id, m.thread_id = sender.send(to, m.subject or "", m.body, thread)
+            elif m.channel == "linkedin_invite" and sender.is_connected(to):
+                m.thread_id = m.external_id = sender.send_dm(to, m.body)
+            elif m.channel == "linkedin_invite":
+                m.external_id = sender.invite(to, m.body)
+            else:
+                if not sender.is_connected(to):
+                    event(m, "linkedin_not_connected")
+                    counts["skipped"] += 1
+                    continue
+                m.thread_id = m.external_id = sender.send_dm(to, m.body)
+        except Exception as exc:  # noqa: BLE001 - one failed send must not stop the rest
+            event(m, "send_failed", error=str(exc)[:300])
+            echo(f"Send failed for {biz[m.business_id].name} ({m.channel}): {exc}")
+            counts["skipped"] += 1
+            continue
+        m.sent_at, m.real_recipient, m.actual_recipient = now, real or "(no address found)", to
+        store.update_message(m)
+        event(m, "sent", channel=m.channel, to=to)
+        sent_today[m.channel] += 1
+        counts[m.channel] += 1
+    return counts
