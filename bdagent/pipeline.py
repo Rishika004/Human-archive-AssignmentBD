@@ -118,7 +118,8 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
         top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
         echo(f"Ranked {len(top)} businesses.")
         _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, send=send, live=live,
-                    voice_note=voice_note, handoff=handoff, auto_approve=auto_approve, offline=offline)
+                    voice_note=voice_note, handoff=handoff, auto_approve=auto_approve, offline=offline,
+                    out_dir=out_dir)
         csv_path = write_csv(run, store, Path(out_dir))
         echo(f"CSV: {csv_path}")
         if not offline and settings.google_service_account_file and Path(settings.google_service_account_file).exists():
@@ -142,7 +143,7 @@ def _after_rank(run, profile, store, settings, config, llm, client, stage, echo,
         return
     n = review(run, store, auto_approve=opts["auto_approve"])
     echo(f"Approved {n} messages.")
-    _send(run, store, settings, config, client, stage, echo, **opts)
+    _send(run, store, settings, config, client, stage, echo, profile=profile, llm=llm, **opts)
 
 
 def _send(run, store, settings, config, client, stage, echo, **opts) -> None:
@@ -151,3 +152,9 @@ def _send(run, store, settings, config, client, stage, echo, **opts) -> None:
     counts = stage("send", lambda: send_due(run, store, settings, config, live=opts["live"], client=client, echo=echo))
     where = "REAL businesses" if opts["live"] else "your TEST_* contacts (safe mode)"
     echo(f"Sent to {where}: {counts}")
+    if opts["voice_note"]:
+        from .extras.voice_note import run_voice_notes
+
+        n = stage("voice_note", lambda: run_voice_notes(run, opts["profile"], store, settings, opts["llm"], client,
+                                                        live=opts["live"], out_dir=opts["out_dir"], echo=echo))
+        echo(f"Voice notes sent to TEST_PHONE: {n}")
