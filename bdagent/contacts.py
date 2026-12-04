@@ -1,0 +1,125 @@
+"""Stage 3: find the decision-maker and a backup for each business.
+
+People come from three places: the business's own site (Task 6 evidence), MCA directors and
+LinkedIn profiles found through Google. Nobody is made up: every person is an Evidence item with a
+source page, and the verify stage decides how far to trust them.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from rapidfuzz import fuzz
+
+from .db import new_id
+from .discover import domain_of
+from .models import Contact, Evidence, Run
+from .profile import Profile
+from .sources.email_finder import guess_emails, has_mx, is_generic
+from .sources.mca import mca_directors
+from .sources.search import cached_serper
+
+HONORIFICS = r"\b(mr|mrs|ms|dr|sh|shri|smt|ji|er|ca)\b\.?"
+
+
+def norm_name(name: str) -> str:
+    s = unicodedata.normalize("NFKC", name).lower()
+    s = re.sub(HONORIFICS, " ", s)
+    s = re.sub(r"[^\w\s]", " ", s)
+    return " ".join(s.split())
+
+
+def _split(value: str) -> tuple[str, str]:
+    name, _, title = value.partition("|")
+    name = re.sub(HONORIFICS, " ", name, flags=re.I)
+    name = " ".join(name.replace(".", " ").split())
+    return name, title.strip()
+
+
+def _seniority(title: str, titles: list[str]) -> int:
+    t = title.lower()
+    for i, want in enumerate(titles):
+        if want.lower() in t:
+            return i
+    return len(titles)
+
+
+def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, str, list[str]]]:
+    groups: list[dict] = []
+    for e in people:
+        name, title = _split(e.value)
+        if not norm_name(name):
+            continue
+        for g in groups:
+            if fuzz.token_sort_ratio(norm_name(name), g["key"]) >= 90:
+                break
+        else:
+            g = {"key": norm_name(name), "name": name, "title": title, "sources": []}
+            groups.append(g)
+        if _seniority(title, titles) < _seniority(g["title"], titles):
+            g["title"] = title
+        if e.source_url not in g["sources"]:
+            g["sources"].append(e.source_url)
+    groups.sort(key=lambda g: (_seniority(g["title"], titles), -len(g["sources"])))
+    return [(g["name"], g["title"], g["sources"]) for g in groups]
+
+
+def linkedin_people(company: str, city: str, serper_key: str | None, client, store, *,
+                    offline: bool = False, run_id: str | None = None) -> list[Evidence]:
+    q = f'site:linkedin.com/in "{company}" (founder OR owner OR director OR operations)'
+    out = []
+    for h in cached_serper(q, serper_key, client, store, offline=offline, run_id=run_id):
+        title, link = h["title"], h["link"]
+        if "linkedin.com/in/" not in link:
+            continue
+        head = title.split(" | LinkedIn")[0]
+        parts = [p.strip() for p in head.split(" - ")]
+        if len(parts) < 2:
+            continue
+        # The result must actually be about this company, not a namesake.
+        if fuzz.partial_ratio(company.lower(), (" ".join(parts[1:]) + " " + h["snippet"]).lower()) < 80:
+            continue
+        role = parts[1] if len(parts) >= 3 else ""
+        store.cache_page(link, title)  # the verifier checks the quote against this
+        out.append(Evidence(field="person", value=f"{parts[0]} | {role}", source_url=link, quote=title))
+    return out
+
+
+def find_contacts(run: Run, profile: Profile, store, settings, client, *, offline: bool = False) -> None:
+    for b in store.businesses(run.id):
+        if "contacts" in b.stage_done or b.status == "rejected":
+            continue
+        ev = store.evidence(b.id)
+        people = [e for e in ev if e.field == "person"]
+        legal = next((e.value for e in ev if e.field == "legal_name"), None)
+        if legal:
+            mca = mca_directors(legal, store, client, settings.serper_api_key, offline=offline, run_id=run.id)
+            for e in mca:
+                store.add_evidence(b.id, e)
+            people += mca
+        if settings.serper_api_key or offline:
+            li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, offline=offline, run_id=run.id)
+            for e in li:
+                store.add_evidence(b.id, e)
+            people += li
+
+        site_emails = [e.value.lower() for e in ev if e.field == "email"]
+        domain = domain_of(b.website) if b.website else None
+        store.delete_contacts(b.id)
+        for role, (name, title, sources) in zip(("primary", "backup"), pick_contacts(people, profile.decision_titles)):
+            first = norm_name(name).split()[0] if norm_name(name) else ""
+            personal = [m for m in site_emails if not is_generic(m) and first and first in m.split("@")[0]]
+            email, status = None, "none"
+            if personal:
+                email, status = personal[0], "found"
+            elif domain and (guesses := guess_emails(name, domain)) and has_mx(domain, client, store, offline=offline):
+                email, status = guesses[0], "pattern_mx"
+            elif generic := [m for m in site_emails if is_generic(m)]:
+                email, status = generic[0], "generic"
+            store.upsert_contact(Contact(
+                id=new_id(), business_id=b.id, role=role, name=name, title=title or None,
+                linkedin_url=next((s for s in sources if "linkedin.com/in/" in s), None),
+                email=email, email_status=status, phone=b.phone if role == "primary" else None,
+                confidence="single_source", sources=sources))
+        b.stage_done.append("contacts")
+        store.upsert_business(b)

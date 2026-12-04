@@ -13,3 +13,24 @@ def serper(query: str, api_key: str, client: httpx.Client, num: int = 10) -> lis
     r.raise_for_status()
     return [{"title": o.get("title", ""), "link": o.get("link", ""), "snippet": o.get("snippet", "")}
             for o in r.json().get("organic", [])]
+
+
+def cached_serper(query: str, api_key: str | None, client, store, *, offline: bool = False,
+                  run_id: str | None = None) -> list[dict]:
+    """serper() with results kept in the page cache, so offline replays see the same answers."""
+    import json
+
+    key = "serper:" + query
+    hit = store.page(key)
+    if hit is not None:
+        return json.loads(hit)
+    if offline or not api_key:
+        return []
+    try:
+        res = serper(query, api_key, client)
+    except httpx.HTTPError:
+        return []
+    store.cache_page(key, json.dumps(res))
+    if run_id:
+        store.bump_counter(run_id, "serper_calls")
+    return res
