@@ -98,5 +98,34 @@ def profile(industry: str = typer.Option(...), city: str = typer.Option("Delhi N
     console.print(summarise_profile(p))
 
 
+@app.command()
+def followup(
+    simulate_days: int = typer.Option(0, help="Pretend this many days have passed (for demos)"),
+    live: bool = typer.Option(False, help="Send to real businesses (needs typed confirmation)"),
+    run_id: str = typer.Option(None, "--run", help="Run id (default: latest)"),
+) -> None:
+    """Check replies, stop finished sequences, send follow-ups that are due."""
+    import httpx
+
+    from .db import Store
+    from .followup import run_followup
+    from .safety import LIVE_CONFIRMATION, LiveSendRefused, check_live_allowed
+
+    settings = _settings()
+    if live:
+        confirmation = typer.prompt(f'Type "{LIVE_CONFIRMATION}" to send to real businesses', default="")
+        try:
+            check_live_allowed(settings, confirmation)
+        except LiveSendRefused as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1)
+    store = Store(settings.db_path)
+    run = store.get_run(run_id) if run_id else None
+    with httpx.Client(follow_redirects=True) as client:
+        out = run_followup(store, settings, load_config(), live=live, simulate_days=simulate_days, client=client,
+                           echo=console.print, run=run)
+    console.print(out)
+
+
 if __name__ == "__main__":
     app()
