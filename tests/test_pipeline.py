@@ -31,7 +31,10 @@ def _llm_responses():
     def extracted(prompt):
         url = prompt.split("=== PAGE ")[1].split(" ===")[0]
         return {"facts": [{"field": "person", "value": "Ravi Kumar | Owner", "source_url": url, "quote": "Ravi Kumar, Owner"}]}
-    return {"Extracted": extracted, "text": "Busy repair shop."}
+    drafts = {"email_subject": "Paid filming", "email_body": "Hi Ravi,
+Short note.", "email_bump": "Nudge.",
+              "email_final": "Last.", "linkedin_note": "Hi Ravi", "linkedin_dm": "Hi", "whatsapp_text": "Namaste"}
+    return {"Extracted": extracted, "text": "Busy repair shop.", "Drafts": drafts}
 
 
 def _settings(tmp_path):
@@ -58,6 +61,7 @@ def test_end_to_end_writes_csv(tmp_path, fake_llm):
     rows = list(csv.reader(open(tmp_path / "out" / run.id / "top_50.csv", encoding="utf-8-sig")))
     assert rows[0][0] == "Rank" and len(rows) >= 2
     assert "Ravi Kumar" in rows[1][7]
+    assert rows[1][11].startswith("Subject: Paid filming")
 
 
 @respx.mock

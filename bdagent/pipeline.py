@@ -10,11 +10,13 @@ from .cache import CachedLLM, OfflineMiss, cached_search
 from .contacts import find_contacts
 from .db import Store
 from .discover import discover
+from .draft import draft_all
 from .enrich import enrich
 from .llm import ConfigError, LLMRefused, get_llm
 from .models import Run
 from .profile import generate_profile, load_profile, save_profile, summarise_profile
 from .rank import rank
+from .review import review
 from .sheet import publish_sheet, write_csv
 from .sources.places import QuotaError, text_search
 from .verify import verify
@@ -133,4 +135,15 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
 
 
 def _after_rank(run, profile, store, settings, config, llm, client, stage, echo, **opts) -> None:
-    """Drafting, review and sending (Tasks 12-16) plug in here."""
+    """Draft for every ranked row (fills the sheet's message columns); review and send only with --send."""
+    stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"]))
+    if not opts["send"]:
+        echo("Drafts written. Add --send to review and send them (safe mode: to your TEST_* contacts).")
+        return
+    n = review(run, store, auto_approve=opts["auto_approve"])
+    echo(f"Approved {n} messages.")
+    _send(run, store, settings, config, client, stage, echo, **opts)
+
+
+def _send(run, store, settings, config, client, stage, echo, **opts) -> None:
+    """Sending plugs in here (Task 13)."""

@@ -43,6 +43,7 @@ class Business(BaseModel):
     priority: str | None = None
     rank: int | None = None
     why: str | None = None
+    first_channel: str | None = None
     status: Status = "candidate"
     reject_reason: str | None = None
     stage_done: list[str] = Field(default_factory=list)

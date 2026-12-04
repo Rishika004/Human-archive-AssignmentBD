@@ -41,7 +41,8 @@ def top50_rows(run, store) -> list[list[str]]:
         sources = [u for u in [b.maps_url, b.website] if u]
         for c in cs.values():
             sources += c.sources
-        first = sorted((m for m in msgs.get(b.id, []) if m.step == 0), key=lambda m: m.channel != "email")
+        prefer = "linkedin_invite" if (b.first_channel or "").startswith("LinkedIn") else "email"
+        first = sorted((m for m in msgs.get(b.id, []) if m.step == 0), key=lambda m: m.channel != prefer)
         opening = ""
         if first:
             m = first[0]
@@ -51,7 +52,8 @@ def top50_rows(run, store) -> list[list[str]]:
             str(b.rank), f"{b.name} — {_link(b)}", b.sub_type or "",
             f"{b.city} · {b.num_sites} site{'s' if b.num_sites != 1 else ''}", workers, "; ".join(b.tasks[:3]),
             b.why or "", _person(cs.get("primary")), _person(cs.get("backup")),
-            "\n".join(dict.fromkeys(sources)), CHANNEL_LABEL.get(first[0].channel, "") if first else "", opening,
+            "\n".join(dict.fromkeys(sources)),
+            b.first_channel or (CHANNEL_LABEL.get(first[0].channel, "") if first else ""), opening,
             b.priority or "", "No", "No"])
     return rows
 

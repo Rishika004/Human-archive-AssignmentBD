@@ -1,12 +1,18 @@
 """Command line: bdagent doctor | run | profile | followup | stats."""
 from __future__ import annotations
 
+import sys
+
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from .doctor import doctor as doctor_rows
 from .settings import Settings, load_config
+
+for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+    if hasattr(_stream, "reconfigure") and (_stream.encoding or "").lower() != "utf-8":
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 app = typer.Typer(add_completion=False, help="Find, check and rank real businesses, then reach out (safe mode by default).")
 console = Console()
