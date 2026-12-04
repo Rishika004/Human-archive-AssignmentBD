@@ -13,7 +13,7 @@ from rapidfuzz import fuzz
 
 from .models import Business, Evidence, Run
 from .profile import Profile
-from .sources.search import serper
+from .sources.search import cached_serper
 from .sources.web import cached_links, fetch_page
 
 ALLOWED_FIELDS = {"service", "branch", "team_size", "person", "email", "phone", "legal_name", "locations_page"}
@@ -74,11 +74,8 @@ def map_tasks(ev: list[Evidence], b: Business, profile: Profile) -> list[str]:
 def _job_ads(b: Business, settings, client, store, run: Run) -> int:
     if not settings.serper_api_key:
         return 0
-    try:
-        hits = serper(f'site:naukri.com "{b.name}" technician', settings.serper_api_key, client)
-    except httpx.HTTPError:
-        return 0
-    store.bump_counter(run.id, "serper_calls")
+    hits = cached_serper(f'site:naukri.com "{b.name}" technician', settings.serper_api_key, client, store,
+                         run_id=run.id)
     first = b.name.split()[0].lower()
     return sum(1 for h in hits if first in (h["title"] + h["snippet"]).lower())
 

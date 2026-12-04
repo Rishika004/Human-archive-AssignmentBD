@@ -82,11 +82,13 @@ def fetch_page(url: str, store: Store, client: httpx.Client, *, offline: bool = 
     text, links = "", []
     try:
         r = client.get(url, headers={"User-Agent": USER_AGENT}, timeout=15, follow_redirects=True)
-        if r.status_code == 200 and "html" in r.headers.get("content-type", "text/html"):
-            text = html_to_text(r.text)
-            links = site_pages(str(r.url), r.text)
     except httpx.HTTPError:
-        pass
+        return ""  # network trouble: not cached, so a later run tries again
+    if r.status_code == 429 or r.status_code >= 500:
+        return ""
+    if r.status_code == 200 and "html" in r.headers.get("content-type", "text/html"):
+        text = html_to_text(r.text)
+        links = site_pages(str(r.url), r.text)
     store.cache_page(url, text)
     store.cache_page("links:" + url, json.dumps(links))
     if run_id:

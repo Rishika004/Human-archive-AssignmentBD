@@ -37,7 +37,7 @@ def send_due(run, store, settings, config, *, live: bool, now: datetime | None =
     counts = {"email": 0, "linkedin_invite": 0, "linkedin_dm": 0, "capped": 0, "skipped": 0}
     msgs = store.messages(run.id)
     sent_today = {k: 0 for k in CAP_FIELD}
-    for m in msgs:
+    for m in store.all_messages():  # caps are per sender account, across runs
         if m.sent_at and _aware(m.sent_at).date() == now.date() and m.channel in sent_today:
             sent_today[m.channel] += 1
     biz = {b.id: b for b in store.businesses(run.id)}
@@ -53,6 +53,19 @@ def send_due(run, store, settings, config, *, live: bool, now: datetime | None =
 
     for m in order:
         sent = [x for x in by_biz[m.business_id] if x.sent_at]
+        b = biz[m.business_id]
+        if not sent and b.place_id and any(
+                o.id != b.id and any(x.sent_at for x in store.business_messages(o.id))
+                for o in store.businesses_by_place(b.place_id)):
+            m.cancelled = True
+            store.update_message(m)
+            event(m, "already_contacted", place_id=b.place_id)
+            counts["skipped"] += 1
+            continue
+        if any(bool(x.live) != live for x in sent if x.channel in CAP_FIELD):
+            event(m, "mode_mismatch", live=live)
+            counts["skipped"] += 1
+            continue
         day0 = min((_aware(x.sent_at) for x in sent), default=now)
         if day0 + timedelta(days=m.step) > now:
             continue
@@ -100,7 +113,7 @@ def send_due(run, store, settings, config, *, live: bool, now: datetime | None =
             echo(f"Send failed for {biz[m.business_id].name} ({m.channel}): {exc}")
             counts["skipped"] += 1
             continue
-        m.sent_at, m.real_recipient, m.actual_recipient = now, real or "(no address found)", to
+        m.sent_at, m.real_recipient, m.actual_recipient, m.live = now, real or "(no address found)", to, live
         store.update_message(m)
         event(m, "sent", channel=m.channel, to=to)
         sent_today[m.channel] += 1

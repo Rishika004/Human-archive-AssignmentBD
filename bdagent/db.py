@@ -70,6 +70,9 @@ class Store:
         rows = self.conn.execute("SELECT doc FROM runs ORDER BY started_at DESC LIMIT 1").fetchall()
         return self._load(Run, rows)[0] if rows else None
 
+    def runs(self) -> list[Run]:
+        return self._load(Run, self.conn.execute("SELECT doc FROM runs ORDER BY started_at").fetchall())
+
     def bump_counter(self, run_id: str, key: str, amount: float = 1.0) -> None:
         run = self.get_run(run_id)
         run.counters[key] = run.counters.get(key, 0) + amount
@@ -93,6 +96,10 @@ class Store:
 
     def business(self, business_id: str) -> Business:
         return self._load(Business, self.conn.execute("SELECT doc FROM businesses WHERE id=?", (business_id,)).fetchall())[0]
+
+    def businesses_by_place(self, place_id: str) -> list[Business]:
+        rows = self.conn.execute("SELECT doc FROM businesses WHERE json_extract(doc, '$.place_id')=?", (place_id,))
+        return self._load(Business, rows.fetchall())
 
     # evidence
     def add_evidence(self, business_id: str, ev: Evidence) -> None:
@@ -147,6 +154,13 @@ class Store:
             sql += " AND m.channel=?"
             args += (channel,)
         return self._load(Message, self.conn.execute(sql + " ORDER BY m.rowid", args).fetchall())
+
+    def business_messages(self, business_id: str) -> list[Message]:
+        rows = self.conn.execute("SELECT doc FROM messages WHERE business_id=? ORDER BY rowid", (business_id,))
+        return self._load(Message, rows.fetchall())
+
+    def all_messages(self) -> list[Message]:
+        return self._load(Message, self.conn.execute("SELECT doc FROM messages ORDER BY rowid").fetchall())
 
     # events
     def add_event(self, e: Event) -> None:

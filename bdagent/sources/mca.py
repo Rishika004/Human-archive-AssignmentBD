@@ -32,6 +32,20 @@ def parse_directors(text: str, source_url: str) -> list[Evidence]:
     return out
 
 
+def _company_norm(s: str) -> str:
+    s = s.lower().replace("pvt.", "private").replace("pvt", "private").replace("ltd.", "limited").replace("ltd", "limited")
+    return re.sub(r"[^a-z0-9 ]", " ", s)
+
+
+def directors_if_match(legal_name: str, text: str, source_url: str) -> list[Evidence]:
+    """Directors only if the Zauba page is really about this company."""
+    from rapidfuzz import fuzz
+
+    if fuzz.partial_ratio(" ".join(_company_norm(legal_name).split()), " ".join(_company_norm(text).split())) < 95:
+        return []
+    return parse_directors(text, source_url)
+
+
 def mca_directors(legal_name: str, store, client, serper_key: str | None, *, offline: bool = False,
                   run_id: str | None = None) -> list[Evidence]:
     search_url = f"https://www.zaubacorp.com/company-search/{quote_plus(legal_name)}"
@@ -43,7 +57,7 @@ def mca_directors(legal_name: str, store, client, serper_key: str | None, *, off
         candidates = [h["link"] for h in hits if "zaubacorp.com/company/" in h["link"]][:1]
     for url in candidates:
         text = fetch_page(url, store, client, offline=offline, run_id=run_id)
-        found = parse_directors(text, url)
+        found = directors_if_match(legal_name, text, url)
         if found:
             return found
     return []

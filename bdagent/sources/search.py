@@ -28,8 +28,12 @@ def cached_serper(query: str, api_key: str | None, client, store, *, offline: bo
         return []
     try:
         res = serper(query, api_key, client)
-    except httpx.HTTPError:
-        return []
+    except httpx.HTTPStatusError as exc:
+        from .places import QuotaError
+
+        if exc.response.status_code in (401, 402, 403, 429):
+            raise QuotaError(f"Serper refused the search ({exc.response.status_code}): check credits/key") from exc
+        raise
     store.cache_page(key, json.dumps(res))
     if run_id:
         store.bump_counter(run_id, "serper_calls")

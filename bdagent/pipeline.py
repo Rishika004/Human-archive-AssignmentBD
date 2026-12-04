@@ -23,10 +23,19 @@ from .sources.places import QuotaError, text_search
 from .verify import verify
 
 RECOVERABLE: tuple[type[BaseException], ...] = (QuotaError, httpx.HTTPError, LLMRefused, ConfigError, OfflineMiss)
+import pydantic
+
+RECOVERABLE += (pydantic.ValidationError,)
 try:
     import anthropic
 
     RECOVERABLE += (anthropic.APIError,)
+except ImportError:  # pragma: no cover
+    pass
+try:
+    from google.genai import errors as _genai_errors
+
+    RECOVERABLE += (_genai_errors.APIError,)
 except ImportError:  # pragma: no cover
     pass
 
@@ -120,11 +129,12 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
         stage("enrich", lambda: enrich(run, profile, store, settings, cllm, client, offline=offline))
         stage("contacts", lambda: find_contacts(run, profile, store, settings, client, offline=offline))
         counts = stage("verify", lambda: verify(run, store, settings, client, threshold=config.verify_threshold,
-                                                 offline=offline))
+                                                 offline=offline, profile=profile))
         echo(f"Checked: {counts['verified']} verified, {counts['needs_review']} need review, "
              f"{counts['rejected']} rejected.")
         top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
         echo(f"Ranked {len(top)} businesses.")
+        write_csv(run, store, Path(out_dir))  # the list is safe on disk before any drafting
         _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, send=send, live=live,
                     voice_note=voice_note, handoff=handoff, auto_approve=auto_approve, offline=offline,
                     out_dir=out_dir)
@@ -148,7 +158,12 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
 
 def _after_rank(run, profile, store, settings, config, llm, client, stage, echo, **opts) -> None:
     """Draft for every ranked row (fills the sheet's message columns); review and send only with --send."""
-    stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"]))
+    try:
+        stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"]))
+    except StageError as exc:
+        if not (opts["offline"] and isinstance(exc.__cause__, OfflineMiss)):
+            raise
+        echo("Offline: some drafts were not in the cache (different SENDER_* settings?); skipped them.")
     if not opts["send"]:
         echo("Drafts written. Add --send to review and send them (safe mode: to your TEST_* contacts).")
         return

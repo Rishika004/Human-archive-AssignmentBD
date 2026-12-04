@@ -36,3 +36,13 @@ def test_suppress_and_export(tmp_path, monkeypatch):
     r = CliRunner().invoke(app, ["export", "--run", run.id, "--out", "samples/demo"])
     assert r.exit_code == 0, r.output
     assert (tmp_path / "samples/demo/top_50.csv").exists() and (tmp_path / "samples/demo/cache.json").exists()
+
+
+def test_run_without_llm_key_or_bad_resume_gives_clear_message(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    r = CliRunner().invoke(app, ["run", "--industry", "Repair and Servicing", "--city", "Hyderabad"])
+    assert r.exit_code == 1 and "bdagent doctor" in r.output and r.exception is None or isinstance(r.exception, SystemExit)
+    r = CliRunner().invoke(app, ["run", "--resume", "nope"])
+    assert r.exit_code == 1 and "No run" in r.output

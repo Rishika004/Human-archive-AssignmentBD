@@ -32,9 +32,14 @@ def _base(settings) -> str:
     return settings.callflow_base_url.rstrip("/")
 
 
-def push_lead(b: Business, primary: Contact | None, settings, client: httpx.Client, *, store, live: bool) -> str:
+def push_lead(b: Business, primary: Contact | None, settings, client: httpx.Client, *, store,
+              live: bool) -> str | None:
+    """Queue the call. The number is ALWAYS TEST_PHONE (spec: AI calls never go to real businesses from here).
+    Returns None if the business's number is suppressed."""
     real = (primary.phone if primary and primary.phone else None) or b.phone or ""
-    to = resolve_recipient("phone", real, settings, live)
+    if real and store.is_suppressed(real):
+        return None
+    to = resolve_recipient("phone", real, settings, False)
     body = {"lead": {"phone": to, "name": (primary.name if primary else b.name)[:200],
                      "fields": {"business": b.name, "sub_type": b.sub_type or "", "city": b.city,
                                 "tasks": "; ".join(b.tasks[:3])}},
@@ -60,6 +65,16 @@ def poll_result(lead_id: str, settings, client: httpx.Client) -> dict | None:
     return r.json().get("data", {})
 
 
+def _suppress_business(business_id: str, store, reason: str) -> None:
+    try:
+        b = store.business(business_id)
+    except IndexError:
+        return
+    for v in [b.phone, *[x for c in store.contacts(business_id) for x in (c.email, c.phone, c.linkedin_url)]]:
+        if v:
+            store.suppress(v, reason)
+
+
 def handle_result(business_id: str, data: dict, store) -> Event:
     if data.get("missing"):
         kind, payload = "callflow_missing", {}
@@ -70,6 +85,7 @@ def handle_result(business_id: str, data: dict, store) -> Event:
             kind = "callflow_goal"
         elif (analysis.get("evaluation") or {}).get("interested") is False:
             kind = "callflow_not_interested"
+            _suppress_business(business_id, store, kind)
         else:
             kind = "callflow_done"
     e = Event(business_id=business_id, type=kind, payload=payload, at=datetime.now(timezone.utc))

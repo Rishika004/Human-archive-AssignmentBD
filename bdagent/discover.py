@@ -22,6 +22,15 @@ SHARED_HOSTS = {
 }
 
 
+# Brand sites that franchised / authorised service centres link to: not one business.
+BRAND_HOSTS = {
+    "samsung.com", "apple.com", "mi.com", "lg.com", "sony.co.in", "oneplus.in", "vivo.com", "oppo.com", "realme.com",
+    "hp.com", "dell.com", "lenovo.com", "asus.com", "acer.com", "whirlpoolindia.com", "godrej.com", "voltas.com",
+    "daikinindia.com", "bluestarindia.com", "heromotocorp.com", "honda2wheelersindia.com", "tvsmotor.com",
+    "bajajauto.com", "royalenfield.com", "kent.co.in", "aquaguard.com", "titan.co.in", "bata.in",
+}
+
+
 def normalise_phone(p: str | None) -> str | None:
     if not p:
         return None
@@ -44,7 +53,7 @@ def normalise_name(name: str) -> str:
 
 
 def _shared(domain: str | None) -> bool:
-    return not domain or any(domain == h or domain.endswith("." + h) for h in SHARED_HOSTS)
+    return not domain or any(domain == h or domain.endswith("." + h) for h in SHARED_HOSTS | BRAND_HOSTS)
 
 
 def dedupe(places: list[dict]) -> list[list[dict]]:
@@ -74,11 +83,15 @@ def dedupe(places: list[dict]) -> list[list[dict]]:
                 else:
                     keys[key] = i
     names = [normalise_name(p.get("displayName", {}).get("text", "")) for p in places]
+    phones = [normalise_phone(p.get("nationalPhoneNumber")) for p in places]
     for i in range(len(places)):
         for j in range(i + 1, len(places)):
             a, b = names[i], names[j]
-            if a and b and a.split()[0] == b.split()[0] and fuzz.token_sort_ratio(a, b) >= 92:
-                union(i, j)
+            if not (a and b and a.split()[0] == b.split()[0] and fuzz.token_sort_ratio(a, b) >= 92):
+                continue
+            if phones[i] and phones[j] and phones[i] != phones[j]:
+                continue  # same name, different phones, no shared own domain: separate businesses
+            union(i, j)
     groups: dict[int, list[dict]] = {}
     for i, p in enumerate(places):
         groups.setdefault(find(i), []).append(p)

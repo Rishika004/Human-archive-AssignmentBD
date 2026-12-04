@@ -18,15 +18,23 @@ from .profile import Profile
 from .sources.email_finder import guess_emails, has_mx, is_generic
 from .sources.mca import mca_directors
 from .sources.search import cached_serper
+from .verify import normalise_text, quote_supported, value_in_quote
 
 HONORIFICS = r"\b(mr|mrs|ms|dr|sh|shri|smt|ji|er|ca)\b\.?"
 
 
 def norm_name(name: str) -> str:
-    s = unicodedata.normalize("NFKC", name).lower()
-    s = re.sub(HONORIFICS, " ", s)
-    s = re.sub(r"[^\w\s]", " ", s)
-    return " ".join(s.split())
+    return normalise_text(name)
+
+
+CITY_ALIASES = {"delhi": ["delhi", "gurugram", "gurgaon", "noida", "ghaziabad", "faridabad"],
+                "hyderabad": ["hyderabad", "secunderabad", "telangana"], "bengaluru": ["bengaluru", "bangalore"],
+                "mumbai": ["mumbai", "thane", "navi mumbai"]}
+
+
+def _city_words(city: str) -> list[str]:
+    first = city.split()[0].lower()
+    return CITY_ALIASES.get(first, [first])
 
 
 def _split(value: str) -> tuple[str, str]:
@@ -64,7 +72,7 @@ def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, 
     return [(g["name"], g["title"], g["sources"]) for g in groups]
 
 
-def linkedin_people(company: str, city: str, serper_key: str | None, client, store, *,
+def linkedin_people(company: str, city: str, serper_key: str | None, client, store, *, website: str | None = None,
                     offline: bool = False, run_id: str | None = None) -> list[Evidence]:
     q = f'site:linkedin.com/in "{company}" (founder OR owner OR director OR operations)'
     out = []
@@ -76,8 +84,13 @@ def linkedin_people(company: str, city: str, serper_key: str | None, client, sto
         parts = [p.strip() for p in head.split(" - ")]
         if len(parts) < 2:
             continue
-        # The result must actually be about this company, not a namesake.
-        if fuzz.partial_ratio(company.lower(), (" ".join(parts[1:]) + " " + h["snippet"]).lower()) < 80:
+        # The result must be about this company (strong name match) in this city or with its domain.
+        org = parts[2] if len(parts) >= 3 else parts[1]
+        if fuzz.token_set_ratio(normalise_text(company), normalise_text(org)) < 90:
+            continue
+        text = (title + " " + h["snippet"]).lower()
+        stem = (domain_of(website) or "").split(".")[0] if website else ""
+        if not any(w in text for w in _city_words(city)) and not (len(stem) > 3 and stem in text):
             continue
         role = parts[1] if len(parts) >= 3 else ""
         store.cache_page(link, title)  # the verifier checks the quote against this
@@ -91,14 +104,16 @@ def find_contacts(run: Run, profile: Profile, store, settings, client, *, offlin
             continue
         ev = store.evidence(b.id)
         people = [e for e in ev if e.field == "person"]
-        legal = next((e.value for e in ev if e.field == "legal_name"), None)
+        legal = next((e.value for e in ev if e.field == "legal_name" and value_in_quote(e.field, e.value, e.quote)
+                      and quote_supported(e.quote, store.page(e.source_url) or "")), None)
         if legal:
             mca = mca_directors(legal, store, client, settings.serper_api_key, offline=offline, run_id=run.id)
             for e in mca:
                 store.add_evidence(b.id, e)
             people += mca
         if settings.serper_api_key or offline:
-            li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, offline=offline, run_id=run.id)
+            li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, website=b.website,
+                                 offline=offline, run_id=run.id)
             for e in li:
                 store.add_evidence(b.id, e)
             people += li

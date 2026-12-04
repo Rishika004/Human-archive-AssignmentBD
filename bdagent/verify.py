@@ -16,14 +16,33 @@ from rapidfuzz import fuzz
 
 from .models import Contact, Run
 
-_HONORIFIC = re.compile(r"\b(mr|mrs|ms|dr|sh|shri|smt|ji)\b")
+HONORIFICS = {"mr", "mrs", "ms", "dr", "sh", "shri", "smt", "ji",
+              "श्री", "श्रीमती", "श्रीमान", "जी", "डॉ", "శ్రీ", "శ్రీమతి", "గారు"}
 
 
 def normalise_text(s: str) -> str:
+    """NFKC, lowercase, punctuation to spaces (letters, digits and combining marks kept, so Indic
+    vowel signs survive), honorifics in Latin, Devanagari and Telugu removed."""
     s = unicodedata.normalize("NFKC", s or "").lower()
-    s = re.sub(r"[^\w\s]", " ", s)
-    s = _HONORIFIC.sub(" ", s)
-    return " ".join(s.split())
+    s = "".join(ch if ch.isspace() or unicodedata.category(ch)[0] in "LNM" else " " for ch in s)
+    return " ".join(w for w in s.split() if w not in HONORIFICS)
+
+
+def value_in_quote(field: str, value: str, quote: str) -> bool:
+    """The extracted value itself must be stated in the quote, not just a real quote nearby."""
+    if field == "person":
+        return quote_supported(value.split("|")[0], quote)
+    if field == "email":
+        return value.strip().lower() in quote.lower()
+    if field == "phone":
+        v, q = re.sub(r"\D", "", value)[-10:], re.sub(r"\D", "", quote)
+        return len(v) >= 8 and v in q
+    if field == "team_size":
+        m = re.search(r"\d+", value)
+        return bool(m) and re.search(rf"(?<!\d){m.group()}(?!\d)", quote) is not None
+    if field == "legal_name":
+        return quote_supported(value, quote)
+    return True
 
 
 def quote_supported(quote: str, page_text: str, threshold: int = 90) -> bool:
@@ -73,7 +92,7 @@ def _same_person(a: str, b: str) -> bool:
 
 
 def verify(run: Run, store, settings, client: httpx.Client | None, *, threshold: int = 90,
-           offline: bool = False) -> dict[str, int]:
+           offline: bool = False, profile=None) -> dict[str, int]:
     counts = {"verified": 0, "needs_review": 0, "rejected": 0}
     for b in store.businesses(run.id):
         if b.status == "rejected" and "verify" not in b.stage_done:
@@ -84,13 +103,18 @@ def verify(run: Run, store, settings, client: httpx.Client | None, *, threshold:
         for e in store.evidence(b.id):
             if e.field != "listing":
                 page = store.page(e.source_url) or ""
-                ok = quote_supported(e.quote, page, threshold)
-                if ok and e.field == "person":
-                    ok = quote_supported(e.value.split("|")[0], e.quote, threshold)
+                ok = quote_supported(e.quote, page, threshold) and value_in_quote(e.field, e.value, e.quote)
                 e = e.model_copy(update={"verified": ok})
             checked.append(e)
         store.replace_evidence(b.id, checked)
         people = [e for e in checked if e.field == "person" and e.verified]
+        if profile is not None:  # sheet numbers come from checked facts only
+            from .enrich import estimate_workers, map_tasks
+
+            good = [e for e in checked if e.verified]
+            ads = next((int(m.group(1)) for s in b.signals if (m := re.match(r"(\d+) technician job ads", s))), 0)
+            b.tasks = map_tasks(good, b, profile)
+            b.worker_estimate, b.worker_method = estimate_workers(b, good, ads, profile)
         good_emails = {e.value.lower() for e in checked if e.field == "email" and e.verified}
 
         # 2. contacts: keep only people backed by verified evidence

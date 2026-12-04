@@ -9,8 +9,10 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from .models import Event
+from .safety import LiveSendRefused
 from .send import _aware, default_senders, send_due
 
+MAX_CALLS_PER_PASS = 3
 STOP_TYPES = ("reply", "bounce", "optout", "linkedin_declined", "callflow_goal", "callflow_not_interested")
 
 
@@ -36,6 +38,8 @@ def _check_replies(run, store, senders, now, echo) -> None:
                 elif sender.replies_since(m.thread_id, _aware(m.sent_at)) and (m.id, "reply") not in known:
                     store.add_event(Event(message_id=m.id, business_id=m.business_id, type="reply",
                                           payload={"channel": "email"}, at=now))
+                    if m.real_recipient and "@" in m.real_recipient:
+                        store.suppress(m.real_recipient, "replied: a person takes over")
             elif m.channel.startswith("linkedin") and sender and hasattr(sender, "has_reply"):
                 if sender.has_reply(m.thread_id, _aware(m.sent_at)) and (m.id, "reply") not in known:
                     store.add_event(Event(message_id=m.id, business_id=m.business_id, type="reply",
@@ -54,11 +58,17 @@ def _callflow(run, store, settings, client, now, live, echo) -> int:
     for m in (m for m in msgs if m.channel == "callflow_call" and m.external_id):
         if any(e.type.startswith("callflow_") for e in store.events(m.business_id)):
             continue
-        data = cf.poll_result(m.external_id, settings, client)
+        try:
+            data = cf.poll_result(m.external_id, settings, client)
+        except Exception as exc:  # noqa: BLE001 - e.g. 403 results not enabled; keep following up
+            echo(f"CallFlow result check failed for lead {m.external_id}: {exc}")
+            continue
         if data is not None:
             cf.handle_result(m.business_id, data, store)
     called = {m.business_id for m in msgs if m.channel == "callflow_call"}
     for b in store.businesses(run.id):
+        if pushed >= MAX_CALLS_PER_PASS:
+            break
         if b.id in called or b.priority not in ("High", "Medium") or should_stop(store.events(b.id)):
             continue
         sent = [_aware(m.sent_at) for m in msgs if m.business_id == b.id and m.sent_at]
@@ -67,22 +77,41 @@ def _callflow(run, store, settings, client, now, live, echo) -> int:
         primary = next((c for c in store.contacts(b.id) if c.role == "primary"), None)
         try:
             lead = cf.push_lead(b, primary, settings, client, store=store, live=live)
-            echo(f"CallFlow call queued for {b.name} (lead {lead}).")
-            pushed += 1
+            if lead:
+                echo(f"CallFlow call queued for {b.name} (lead {lead}) to TEST_PHONE.")
+                pushed += 1
         except Exception as exc:  # noqa: BLE001
             echo(f"CallFlow push failed for {b.name}: {exc}")
     return pushed
 
 
+def _active(store, run) -> bool:
+    msgs = store.messages(run.id)
+    return any(not m.sent_at and not m.cancelled and m.approved for m in msgs) or (
+        run.counters.get("handoff") == "callflow")
+
+
 def run_followup(store, settings, config, *, live: bool, simulate_days: int = 0, now: datetime | None = None,
                  senders: dict | None = None, client=None, sleep=time.sleep, echo=lambda *a, **k: None,
                  run=None) -> dict[str, int]:
-    run = run or store.latest_run()
-    if run is None:
-        return {"stopped": 0, "callflow_pushed": 0}
+    """Follow up on one run, or (default) on every run that still has work pending."""
+    if live and simulate_days:
+        raise LiveSendRefused("--simulate-days is for demos and cannot be combined with --live.")
+    runs = [run] if run else [r for r in store.runs() if _active(store, r)]
+    senders = senders if senders is not None else default_senders(settings, client)
+    total: dict[str, int] = {"stopped": 0, "callflow_pushed": 0}
+    for r in runs:
+        out = _followup_one(r, store, settings, config, live=live, simulate_days=simulate_days, now=now,
+                            senders=senders, client=client, sleep=sleep, echo=echo)
+        for k, v in out.items():
+            total[k] = total.get(k, 0) + v
+    return total
+
+
+def _followup_one(run, store, settings, config, *, live, simulate_days, now, senders, client, sleep,
+                  echo) -> dict[str, int]:
     real_now = _aware(now or datetime.now(timezone.utc))
     eff_now = real_now + timedelta(days=simulate_days)
-    senders = senders if senders is not None else default_senders(settings, client)
     _check_replies(run, store, senders, real_now, echo)
     pushed = _callflow(run, store, settings, client, eff_now, live, echo)
     stopped = 0

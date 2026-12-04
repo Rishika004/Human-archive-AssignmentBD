@@ -50,6 +50,7 @@ def run(
     auto_approve: bool = typer.Option(False, help="Approve all drafts without the review screen"),
 ) -> None:
     """Run the pipeline: discover → enrich → contacts → verify → rank → sheet (→ draft → send)."""
+    from .llm import ConfigError
     from .pipeline import StageError, run_pipeline
     from .safety import LIVE_CONFIRMATION, LiveSendRefused, check_live_allowed
 
@@ -80,6 +81,9 @@ def run(
                          store=store, echo=console.print)
     except StageError as exc:
         console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    except (KeyError, ConfigError, LiveSendRefused) as exc:
+        console.print(f"[red]{exc.args[0] if exc.args else exc}[/]")
         raise typer.Exit(1)
     if r:
         console.print(f"[green]Done.[/] Run {r.id}. Stats: bdagent stats --run {r.id}")
