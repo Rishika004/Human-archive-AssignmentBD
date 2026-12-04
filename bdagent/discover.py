@@ -1,0 +1,143 @@
+"""Discover candidate businesses from Google Places, merging chain branches into one business."""
+from __future__ import annotations
+
+import re
+from itertools import product
+from urllib.parse import urlparse
+
+import httpx
+from rapidfuzz import fuzz
+
+from bdagent.db import Store, new_id
+from bdagent.models import Business, Evidence, Run
+from bdagent.profile import Profile
+from bdagent.settings import Settings
+from bdagent.sources.places import text_search
+
+# Hosts many unrelated businesses share; never merge on these.
+SHARED_HOSTS = {
+    "business.site", "facebook.com", "instagram.com", "linktr.ee", "wa.me", "justdial.com",
+    "google.com", "sites.google.com", "indiamart.com", "sulekha.com", "youtube.com", "blogspot.com",
+    "wixsite.com", "godaddysites.com", "x.com", "twitter.com", "linkedin.com",
+}
+
+
+def normalise_phone(p: str | None) -> str | None:
+    if not p:
+        return None
+    digits = re.sub(r"\D", "", p)
+    if digits.startswith("91") and len(digits) == 12:
+        digits = digits[2:]
+    digits = digits.lstrip("0")
+    return "+91" + digits if len(digits) >= 10 else None
+
+
+def domain_of(url: str | None) -> str | None:
+    if not url:
+        return None
+    host = urlparse(url if "//" in url else "https://" + url).netloc.lower()
+    return host.removeprefix("www.") or None
+
+
+def normalise_name(name: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", name.lower())).strip()
+
+
+def _shared(domain: str | None) -> bool:
+    return not domain or any(domain == h or domain.endswith("." + h) for h in SHARED_HOSTS)
+
+
+def dedupe(places: list[dict]) -> list[list[dict]]:
+    """Group places that are the same business or branches of one chain (union-find)."""
+    parent = list(range(len(places)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        parent[find(i)] = find(j)
+
+    keys: dict[tuple[str, str], int] = {}
+    for i, p in enumerate(places):
+        dom = domain_of(p.get("websiteUri"))
+        for key in (
+            ("id", p.get("id")),
+            ("phone", normalise_phone(p.get("nationalPhoneNumber"))),
+            ("domain", None if _shared(dom) else dom),
+        ):
+            if key[1]:
+                if key in keys:
+                    union(i, keys[key])
+                else:
+                    keys[key] = i
+    names = [normalise_name(p.get("displayName", {}).get("text", "")) for p in places]
+    for i in range(len(places)):
+        for j in range(i + 1, len(places)):
+            a, b = names[i], names[j]
+            if a and b and a.split()[0] == b.split()[0] and fuzz.token_sort_ratio(a, b) >= 92:
+                union(i, j)
+    groups: dict[int, list[dict]] = {}
+    for i, p in enumerate(places):
+        groups.setdefault(find(i), []).append(p)
+    return list(groups.values())
+
+
+def _sub_type(text: str, profile: Profile) -> str | None:
+    best, best_score = None, 0.0
+    for st in profile.sub_types:
+        words = [w for w in re.split(r"[\s/-]+", st.lower()) if len(w) > 3]
+        score = sum(1 for w in words if w[:5] in text.lower()) / max(1, len(words))
+        if score > best_score:
+            best, best_score = st, score
+    return best if best_score > 0 else None
+
+
+def _is_negative(name: str, profile: Profile) -> bool:
+    n = name.lower()
+    return any(k.lower() in n for k in profile.negative_keywords)
+
+
+def discover(run: Run, city: str, profile: Profile, store: Store, settings: Settings,
+             client: httpx.Client, limit: int, *, search=text_search) -> list[Business]:
+    queries = profile.queries
+    localities = profile.localities.get(city) or [city]
+    raw: list[dict] = []
+    seen_ids: set[str] = set()
+    query_of: dict[str, str] = {}
+    pairs = list(product(range(len(localities)), range(len(queries))))
+    # interleave so early calls cover many sub-types and localities
+    pairs.sort(key=lambda lq: (lq[1] + lq[0]) % max(len(queries), 1))
+    for li, qi in pairs:
+        q = queries[qi].format(locality=localities[li])
+        results = search(q, settings.google_places_api_key, client)
+        store.bump_counter(run.id, "places_calls")
+        for p in results:
+            if p["id"] not in seen_ids:
+                seen_ids.add(p["id"])
+                raw.append(p)
+                query_of[p["id"]] = q
+        if len(dedupe(raw)) >= limit:
+            break
+    out: list[Business] = []
+    for group in dedupe(raw):
+        group.sort(key=lambda p: -(p.get("userRatingCount") or 0))
+        head = group[0]
+        name = head.get("displayName", {}).get("text", "").strip()
+        if not name or _is_negative(name, profile):
+            continue
+        website = next((p["websiteUri"] for p in group if p.get("websiteUri") and not _shared(domain_of(p["websiteUri"]))), None)
+        text = " ".join([query_of.get(head["id"], ""), name, " ".join(head.get("types", []))])
+        b = Business(
+            id=new_id(), run_id=run.id, name=name, place_id=head["id"], website=website,
+            maps_url=head.get("googleMapsUri"), phone=normalise_phone(head.get("nationalPhoneNumber")),
+            address=head.get("formattedAddress"), city=city, sub_type=_sub_type(text, profile),
+            num_sites=len(group), rating=head.get("rating"),
+            review_count=sum(p.get("userRatingCount") or 0 for p in group), stage_done=["discover"],
+        )
+        store.upsert_business(b)
+        store.add_evidence(b.id, Evidence(field="listing", value=name, source_url=b.maps_url or "", quote=name, verified=True))
+        out.append(b)
+    return out
