@@ -31,8 +31,7 @@ def _llm_responses():
     def extracted(prompt):
         url = prompt.split("=== PAGE ")[1].split(" ===")[0]
         return {"facts": [{"field": "person", "value": "Ravi Kumar | Owner", "source_url": url, "quote": "Ravi Kumar, Owner"}]}
-    drafts = {"email_subject": "Paid filming", "email_body": "Hi Ravi,
-Short note.", "email_bump": "Nudge.",
+    drafts = {"email_subject": "Paid filming", "email_body": "Hi Ravi, short note.", "email_bump": "Nudge.",
               "email_final": "Last.", "linkedin_note": "Hi Ravi", "linkedin_dm": "Hi", "whatsapp_text": "Namaste"}
     return {"Extracted": extracted, "text": "Busy repair shop.", "Drafts": drafts}
 
