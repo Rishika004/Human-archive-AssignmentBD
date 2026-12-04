@@ -159,5 +159,36 @@ def stats(
     console.print(t)
 
 
+@app.command()
+def suppress(value: str = typer.Argument(..., help="Email, LinkedIn URL or phone that asked not to be contacted")) -> None:
+    """Never contact this address or number again."""
+    from .db import Store
+
+    Store(_settings().db_path).suppress(value, "manual")
+    console.print(f"Suppressed: {value.lower()}")
+
+
+@app.command()
+def export(run_id: str = typer.Option(None, "--run"), out: str = typer.Option(..., help="e.g. samples/repair-hyderabad")) -> None:
+    """Write a run's CSVs and its offline cache (cache.json) to a folder you can commit."""
+    import shutil
+    from pathlib import Path
+
+    from .cache import export_cache
+    from .db import Store
+    from .sheet import write_csv
+
+    store = Store(_settings().db_path)
+    run = store.get_run(run_id) if run_id else store.latest_run()
+    folder = Path(out)
+    tmp = write_csv(run, store, folder / ".tmp").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in tmp.glob("*.csv"):
+        shutil.move(str(f), folder / f.name)
+    shutil.rmtree(folder / ".tmp", ignore_errors=True)
+    n = export_cache(store, folder / "cache.json")
+    console.print(f"Exported run {run.id} to {folder} ({n} cached pages).")
+
+
 if __name__ == "__main__":
     app()

@@ -1,0 +1,126 @@
+industry: Diagnostic Labs
+slug: diagnostic-labs
+sub_types:
+  pathology lab: 1.0
+  dental lab: 0.95
+  radiology and imaging centre: 0.8
+  optical lab: 0.85
+  sample collection centre: 0.6
+  hospital lab: 0.7
+queries:
+  - pathology lab {locality}
+  - diagnostic centre {locality}
+  - blood test lab {locality}
+  - clinical laboratory {locality}
+  - NABL accredited lab {locality}
+  - histopathology lab {locality}
+  - microbiology lab {locality}
+  - dental lab {locality}
+  - dental crown and bridge lab {locality}
+  - dental ceramic lab {locality}
+  - denture lab {locality}
+  - optical lens lab {locality}
+  - spectacle lens grinding {locality}
+  - radiology centre {locality}
+  - MRI and CT scan centre {locality}
+  - X-ray centre {locality}
+  - sample collection centre {locality}
+  - thyroid test lab {locality}
+  - health checkup lab {locality}
+  - diagnostic laboratory {locality}
+localities:
+  Pune:
+    - Shivajinagar, Pune
+    - Deccan Gymkhana, Pune
+    - Kothrud, Pune
+    - Camp, Pune
+    - Hadapsar, Pune
+    - Viman Nagar, Pune
+    - Aundh, Pune
+    - Pimpri, Pune
+    - Wakad, Pune
+    - Kharadi, Pune
+  Delhi NCR:
+    - Karol Bagh, New Delhi
+    - Lajpat Nagar, New Delhi
+    - Rajouri Garden, Delhi
+    - Rohini, Delhi
+    - Laxmi Nagar, Delhi
+    - Dwarka, New Delhi
+    - Gurugram Sector 14
+    - Sector 18, Noida
+  Hyderabad:
+    - Ameerpet, Hyderabad
+    - Himayatnagar, Hyderabad
+    - Somajiguda, Hyderabad
+    - Kukatpally, Hyderabad
+    - Dilsukhnagar, Hyderabad
+    - Secunderabad
+    - Madhapur, Hyderabad
+    - Mehdipatnam, Hyderabad
+tasks:
+  pathology lab:
+    - pipetting and loading samples into analysers
+    - preparing and staining slides
+    - centrifuging and sorting blood samples
+  dental lab:
+    - casting and finishing metal crowns
+    - layering and firing ceramic on crowns
+    - setting teeth in dentures
+  radiology and imaging centre:
+    - positioning patients for X-ray
+    - preparing contrast and equipment
+  optical lab:
+    - edging and fitting lenses into frames
+    - surfacing and coating lenses
+  sample collection centre:
+    - drawing blood samples
+    - labelling and packing samples
+  hospital lab:
+    - running analyser checks
+    - preparing culture plates
+decision_titles:
+  - Founder
+  - Owner
+  - Proprietor
+  - Director
+  - Managing Director
+  - Lab Director
+  - Chief Pathologist
+  - Lab Manager
+  - Operations Manager
+positive_keywords:
+  - NABL
+  - pathology
+  - histopathology
+  - ceramic
+  - crown
+  - lab technician
+  - in-house lab
+  - lens edging
+negative_keywords:
+  - collection point only
+  - franchise enquiry
+  - training institute
+  - course
+  - academy
+  - equipment dealer
+  - distributor
+angle: The lab is paid for the hours we record, its technicians keep working as normal, and it takes 1-2 days with a small camera on a cap; no patient data or faces are filmed.
+voice_language:
+  Pune: hi-IN
+  Delhi NCR: hi-IN
+  Hyderabad: hi-IN
+weights:
+  sites: 0.30
+  skill: 0.25
+  size: 0.20
+  fast_yes: 0.15
+  contactability: 0.10
+default_techs_per_site:
+  pathology lab: 6
+  dental lab: 8
+  radiology and imaging centre: 4
+  optical lab: 5
+  sample collection centre: 2
+  hospital lab: 8
