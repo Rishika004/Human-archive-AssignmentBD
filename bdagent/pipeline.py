@@ -2,6 +2,7 @@
 `bdagent run --resume <run_id>` picks up where a failure stopped."""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import httpx
@@ -96,11 +97,14 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
     client = client or httpx.Client(follow_redirects=True)
 
     def stage(name: str, fn):
+        t0 = time.monotonic()
         try:
             return fn()
         except RECOVERABLE as exc:
             raise StageError(name, str(exc) or type(exc).__name__, _failing_business(store, run.id, name),
                              _url_of(exc), retry) from exc
+        finally:
+            store.bump_counter(run.id, f"seconds_{name}", round(time.monotonic() - t0, 2))
 
     try:
         per_city = max(config.candidate_pool // max(len(cities), 1), 1)
@@ -128,8 +132,11 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
             except Exception as exc:  # noqa: BLE001 - the CSV is already written
                 echo(f"Sheet not published ({exc}). CSV is complete; fix the Google setup and run: {retry}")
     finally:
+        prior = store.get_run(run.id).counters
         for k, v in (cllm.usage or {}).items():
-            store.set_counter(run.id, f"llm_{k}", v)
+            store.set_counter(run.id, f"llm_{k}", prior.get(f"llm_{k}", 0) + v)
+        if raw_llm is not None:
+            store.set_counter(run.id, "llm_provider", "gemini" if "Gemini" in type(raw_llm).__name__ else "claude")
         if own_client:
             client.close()
     return store.get_run(run.id)

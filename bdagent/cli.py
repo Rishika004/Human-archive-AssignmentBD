@@ -127,5 +127,37 @@ def followup(
     console.print(out)
 
 
+@app.command()
+def stats(
+    run_id: str = typer.Option(None, "--run", help="Run id (default: latest)"),
+    pull_checks: bool = typer.Option(False, help="Read 'Checked by you' / 'Edited by hand' from the Google Sheet"),
+) -> None:
+    """Cost, time and accuracy numbers for a run."""
+    from .db import Store
+    from .sheet import read_checks
+    from .stats import compute_stats
+
+    settings = _settings()
+    store = Store(settings.db_path)
+    run = store.get_run(run_id) if run_id else store.latest_run()
+    if run is None:
+        console.print("No runs yet. Start with: bdagent run --industry ... --city ...")
+        raise typer.Exit(1)
+    checks = None
+    if pull_checks:
+        url = run.counters.get("sheet_url")
+        if not url:
+            console.print("[red]This run has no Google Sheet; publish one first.[/]")
+            raise typer.Exit(1)
+        checks = read_checks(url, settings)
+    st = compute_stats(run, store, checks, load_config().prices)
+    t = Table(title=f"Run {run.id}: {run.industry} / {run.city}")
+    t.add_column("Metric")
+    t.add_column("Value", overflow="fold")
+    for k, v in st.items():
+        t.add_row(k, "-" if v is None else str(v))
+    console.print(t)
+
+
 if __name__ == "__main__":
     app()
