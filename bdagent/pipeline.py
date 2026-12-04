@@ -1,0 +1,136 @@
+"""Runs the stages in order over one SQLite file. Every stage skips work already done, so
+`bdagent run --resume <run_id>` picks up where a failure stopped."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+
+from .cache import CachedLLM, OfflineMiss, cached_search
+from .contacts import find_contacts
+from .db import Store
+from .discover import discover
+from .enrich import enrich
+from .llm import ConfigError, LLMRefused, get_llm
+from .models import Run
+from .profile import generate_profile, load_profile, save_profile, summarise_profile
+from .rank import rank
+from .sheet import publish_sheet, write_csv
+from .sources.places import QuotaError, text_search
+from .verify import verify
+
+RECOVERABLE: tuple[type[BaseException], ...] = (QuotaError, httpx.HTTPError, LLMRefused, ConfigError, OfflineMiss)
+try:
+    import anthropic
+
+    RECOVERABLE += (anthropic.APIError,)
+except ImportError:  # pragma: no cover
+    pass
+
+
+class StageError(Exception):
+    def __init__(self, stage: str, message: str, business_id: str | None = None, url: str | None = None,
+                 retry_cmd: str | None = None):
+        super().__init__(message)
+        self.stage, self.message, self.business_id, self.url, self.retry_cmd = stage, message, business_id, url, retry_cmd
+
+    def __str__(self) -> str:
+        return (f"Stage '{self.stage}' failed: {self.message}\n"
+                f"  business: {self.business_id or '-'}\n  url: {self.url or '-'}\n"
+                f"  retry: {self.retry_cmd or '-'}")
+
+
+def _failing_business(store, run_id: str, stage: str) -> str | None:
+    for b in store.businesses(run_id):
+        if stage not in b.stage_done and b.status != "rejected":
+            return b.id
+    return None
+
+
+def _url_of(exc: BaseException) -> str | None:
+    req = getattr(exc, "request", None)
+    try:
+        return str(req.url) if req is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def run_pipeline(industry: str, city: str, target: int, settings, config, *, resume: str | None = None,
+                 offline: bool = False, yes: bool = False, send: bool = False, live: bool = False,
+                 voice_note: bool = False, handoff: str | None = None, auto_approve: bool = False,
+                 llm=None, search=None, client: httpx.Client | None = None, store: Store | None = None,
+                 profiles_dir: str = "profiles", out_dir: str = "output", echo=print) -> Run | None:
+    store = store or Store(settings.db_path)
+    if resume:
+        run = store.get_run(resume)
+        industry, city = run.industry, run.city
+    cities = [c.strip() for c in city.split(",") if c.strip()]
+
+    raw_llm = llm
+    if raw_llm is None and not offline:
+        raw_llm = get_llm(settings)
+    cllm = CachedLLM(raw_llm, store, offline=offline)
+
+    profile = load_profile(industry, profiles_dir)
+    if profile is None:
+        if offline:
+            raise StageError("profile", f"no profile for '{industry}' and offline mode cannot generate one")
+        profile = generate_profile(industry, cities, cllm)
+        path = save_profile(profile, profiles_dir)
+        echo(summarise_profile(profile))
+        if not yes:
+            echo(f"\nNew profile written to {path}. Check it, then rerun with --yes to search.")
+            return None
+    missing = [c for c in cities if c not in profile.localities]
+    if missing:
+        echo(f"Note: profile has no localities for {', '.join(missing)}; searching the whole city.")
+
+    if not resume:
+        run = store.create_run(industry, ", ".join(cities) if len(cities) > 1 else cities[0])
+        echo(f"Run {run.id} started. If anything stops it: bdagent run --resume {run.id}")
+    retry = f"bdagent run --resume {run.id}" + (" --offline" if offline else "")
+    search_fn = cached_search(store, offline=offline, search=search or text_search)
+    own_client = client is None
+    client = client or httpx.Client(follow_redirects=True)
+
+    def stage(name: str, fn):
+        try:
+            return fn()
+        except RECOVERABLE as exc:
+            raise StageError(name, str(exc) or type(exc).__name__, _failing_business(store, run.id, name),
+                             _url_of(exc), retry) from exc
+
+    try:
+        per_city = max(config.candidate_pool // max(len(cities), 1), 1)
+        for c in cities:
+            key = f"discovered:{c}"
+            if not store.get_run(run.id).counters.get(key):
+                stage("discover", lambda c=c: discover(run, c, profile, store, settings, client, per_city, search=search_fn))
+                store.set_counter(run.id, key, 1)
+        stage("enrich", lambda: enrich(run, profile, store, settings, cllm, client, offline=offline))
+        stage("contacts", lambda: find_contacts(run, profile, store, settings, client, offline=offline))
+        counts = stage("verify", lambda: verify(run, store, settings, client, threshold=config.verify_threshold,
+                                                 offline=offline))
+        echo(f"Checked: {counts['verified']} verified, {counts['needs_review']} need review, "
+             f"{counts['rejected']} rejected.")
+        top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
+        echo(f"Ranked {len(top)} businesses.")
+        _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, send=send, live=live,
+                    voice_note=voice_note, handoff=handoff, auto_approve=auto_approve, offline=offline)
+        csv_path = write_csv(run, store, Path(out_dir))
+        echo(f"CSV: {csv_path}")
+        if not offline and settings.google_service_account_file and Path(settings.google_service_account_file).exists():
+            try:
+                echo(f"Sheet: {publish_sheet(store.get_run(run.id), store, settings)}")
+            except Exception as exc:  # noqa: BLE001 - the CSV is already written
+                echo(f"Sheet not published ({exc}). CSV is complete; fix the Google setup and run: {retry}")
+    finally:
+        for k, v in (cllm.usage or {}).items():
+            store.set_counter(run.id, f"llm_{k}", v)
+        if own_client:
+            client.close()
+    return store.get_run(run.id)
+
+
+def _after_rank(run, profile, store, settings, config, llm, client, stage, echo, **opts) -> None:
+    """Drafting, review and sending (Tasks 12-16) plug in here."""
