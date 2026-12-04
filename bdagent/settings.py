@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     google_places_api_key: str | None = None
     google_service_account_file: str | None = None
     sheet_share_email: str | None = None
+    google_sheet_id: str | None = None
     # Tier 0+
     serper_api_key: str | None = None
     # Tier 1
