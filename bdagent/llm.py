@@ -125,6 +125,32 @@ class GeminiLLM:
         return (resp.text or "").strip()
 
 
+class Throttled:
+    """Spaces live LLM calls to stay under a requests-per-minute limit (e.g. a free tier)."""
+
+    def __init__(self, llm, rpm: int, *, clock=time.monotonic, sleep=time.sleep):
+        self.llm, self.gap, self.clock, self.sleep = llm, 60.0 / rpm, clock, sleep
+        self.last: float | None = None
+
+    @property
+    def usage(self):
+        return getattr(self.llm, "usage", {})
+
+    def _wait(self) -> None:
+        now = self.clock()
+        if self.last is not None and now - self.last < self.gap:
+            self.sleep(round(self.gap - (now - self.last), 3))
+        self.last = self.clock()
+
+    def json(self, system: str, prompt: str, schema):
+        self._wait()
+        return self.llm.json(system, prompt, schema)
+
+    def text(self, system: str, prompt: str) -> str:
+        self._wait()
+        return self.llm.text(system, prompt)
+
+
 def get_llm(settings: Settings) -> LLM:
     if settings.anthropic_api_key:
         return ClaudeLLM(settings.anthropic_api_key)

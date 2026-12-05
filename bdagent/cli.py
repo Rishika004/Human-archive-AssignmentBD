@@ -39,6 +39,8 @@ def run(
     industry: str = typer.Option(None, help='e.g. "Repair and Servicing"'),
     city: str = typer.Option(None, help='One city or a comma list: "Delhi NCR,Hyderabad"'),
     target: int = typer.Option(50, help="Rows in the final list"),
+    pool: int = typer.Option(None, help="Candidates to search (default from config.yaml: 200). "
+                                         "About 10 candidates per final row in small-shop industries."),
     resume: str = typer.Option(None, help="Run id to continue"),
     offline: bool = typer.Option(False, help="Replay from cache only: no network, no keys"),
     cache_file: str = typer.Option(None, help="Load a cache.json (e.g. from samples/) before an offline replay"),
@@ -76,7 +78,10 @@ def run(
         store = Store(settings.db_path)
         console.print(f"Loaded {import_cache(store, cache_file)} cached pages.")
     try:
-        r = run_pipeline(industry, city, target, settings, load_config(), resume=resume, offline=offline, yes=yes,
+        config = load_config()
+        if pool:
+            config = config.model_copy(update={"candidate_pool": pool})
+        r = run_pipeline(industry, city, target, settings, config, resume=resume, offline=offline, yes=yes,
                          send=send, live=live, voice_note=voice_note, handoff=handoff, auto_approve=auto_approve,
                          store=store, echo=console.print)
     except StageError as exc:

@@ -81,6 +81,10 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
     raw_llm = llm
     if raw_llm is None and not offline:
         raw_llm = get_llm(settings)
+        if config.llm_requests_per_minute:
+            from .llm import Throttled
+
+            raw_llm = Throttled(raw_llm, config.llm_requests_per_minute)
     cllm = CachedLLM(raw_llm, store, offline=offline)
 
     profile = load_profile(industry, profiles_dir)
@@ -150,7 +154,8 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
         for k, v in (cllm.usage or {}).items():
             store.set_counter(run.id, f"llm_{k}", prior.get(f"llm_{k}", 0) + v)
         if raw_llm is not None:
-            store.set_counter(run.id, "llm_provider", "gemini" if "Gemini" in type(raw_llm).__name__ else "claude")
+            inner = getattr(raw_llm, "llm", raw_llm)
+            store.set_counter(run.id, "llm_provider", "gemini" if "Gemini" in type(inner).__name__ else "claude")
         if own_client:
             client.close()
     return store.get_run(run.id)

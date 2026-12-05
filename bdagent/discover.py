@@ -108,6 +108,15 @@ def _sub_type(text: str, profile: Profile) -> str | None:
     return best if best_score > 0 else None
 
 
+def _is_place_name(name: str, city: str, profile: Profile) -> bool:
+    """Listings named only after a place ("Koti,Hyderabad") are not a business we can name or contact."""
+    place_words = set(normalise_name(city).split()) | {"india", "telangana", "delhi", "ncr", "new"}
+    for loc in profile.localities.get(city, []):
+        place_words |= set(normalise_name(loc).split())
+    words = normalise_name(name).split()
+    return bool(words) and all(w in place_words for w in words)
+
+
 def _is_negative(name: str, profile: Profile) -> bool:
     n = name.lower()
     return any(k.lower() in n for k in profile.negative_keywords)
@@ -139,7 +148,7 @@ def discover(run: Run, city: str, profile: Profile, store: Store, settings: Sett
         group.sort(key=lambda p: -(p.get("userRatingCount") or 0))
         head = group[0]
         name = head.get("displayName", {}).get("text", "").strip()
-        if not name or _is_negative(name, profile):
+        if not name or _is_negative(name, profile) or _is_place_name(name, city, profile):
             continue
         website = next((p["websiteUri"] for p in group if p.get("websiteUri") and not _shared(domain_of(p["websiteUri"]))), None)
         text = " ".join([query_of.get(head["id"], ""), name, " ".join(head.get("types", []))])

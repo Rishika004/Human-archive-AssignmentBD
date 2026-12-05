@@ -274,3 +274,51 @@ def test_csv_written_even_if_drafting_fails(tmp_path, fake_llm, monkeypatch):
                         out_dir=str(tmp_path / "out"), llm=fake_llm({}), search=lambda *a: [],
                         echo=lambda *a, **k: None)
     assert list((tmp_path / "out").glob("*/top_50.csv"))
+
+
+# --- Live test run findings (2026-12-05) ------------------------------------------------
+@respx.mock
+def test_linkedin_org_must_match_business_name_not_just_contain_its_words(store):
+    respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(200, json={"organic": [
+        {"title": "Saidulu Peruvala - District hospital king koti hyderabad", "link": "https://in.linkedin.com/in/s",
+         "snippet": "Private at District hospital king koti hyderabad"},
+    ]}))
+    with httpx.Client() as c:
+        assert linkedin_people("Koti,Hyderabad", "Hyderabad", "k", c, store) == []
+
+
+@respx.mock
+def test_linkedin_comma_title_format_parsed(store):
+    respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(200, json={"organic": [
+        {"title": "SHRAVAN KUMAR - Owner, SRI SAI MOBILES", "link": "https://in.linkedin.com/in/sk",
+         "snippet": "Owner, SRI SAI MOBILES · Location: Hyderabad."},
+        {"title": "Praveen Kovuri - Sri Balaji mobiles and Electronics", "link": "https://in.linkedin.com/in/pk",
+         "snippet": "Business Owner at Sri Balaji mobiles and Electronics · Location: Hyderabad."},
+    ]}))
+    with httpx.Client() as c:
+        a = linkedin_people("Sri Sai Mobiles", "Hyderabad", "k", c, store)
+        b = linkedin_people("Sri Balaji Mobiles", "Hyderabad", "k", c, store)
+    assert [p.value for p in a] == ["SHRAVAN KUMAR | Owner"]
+    assert [p.value for p in b] == ["Praveen Kovuri | Business Owner"]
+
+
+def test_place_named_only_after_a_locality_is_dropped(store):
+    from bdagent.discover import discover
+
+    run = store.create_run("r", "Hyderabad")
+    places = [{"id": "x", "displayName": {"text": "Koti,Hyderabad"}, "googleMapsUri": "m1", "types": []},
+              {"id": "y", "displayName": {"text": "Fixit Mobile Repair"}, "googleMapsUri": "m2", "types": []}]
+    p = profile().model_copy(update={"localities": {"Hyderabad": ["Koti, Hyderabad"]}})
+    out = discover(run, "Hyderabad", p, store, Settings(_env_file=None), None, 10, search=lambda *a: places)
+    assert [b.name for b in out] == ["Fixit Mobile Repair"]
+
+
+def test_why_prompt_marks_default_worker_estimate_as_estimate(fake_llm):
+    from bdagent.rank import _why
+
+    llm = fake_llm({"text": "ok"})
+    b = Business(id="b", run_id="r", name="F", city="Hyderabad", worker_estimate=4,
+                 worker_method="1 sites × 4 techs (sub-type default)", tasks=["replacing screens"])
+    _why(b, [], llm)
+    prompt = llm.calls[0][1]
+    assert "estimate" in prompt.lower() and "typical" in prompt.lower()

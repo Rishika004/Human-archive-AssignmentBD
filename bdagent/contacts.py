@@ -72,6 +72,28 @@ def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, 
     return [(g["name"], g["title"], g["sources"]) for g in groups]
 
 
+def _role_org(parts: list[str], snippet: str) -> tuple[str, str]:
+    """LinkedIn result titles come as "Name - Role - Org", "Name - Role, Org", "Name - Role at Org" or "Name - Org"."""
+    if len(parts) >= 3:
+        return parts[1], parts[2]
+    rest = parts[1]
+    for sep in (", ", " at "):
+        if sep in rest:
+            role, org = rest.split(sep, 1)
+            return role.strip(), org.strip()
+    m = re.match(r"\s*([^·]{2,60}?) at ([^·]+?)\s*·", snippet or "")
+    if m and _same_org(rest, m.group(2)):
+        return m.group(1).strip(), rest
+    return "", rest
+
+
+def _same_org(company: str, org: str) -> bool:
+    n, o = normalise_text(company), normalise_text(org)
+    if not n or not o:
+        return False
+    return o.startswith(n) or (n.startswith(o) and len(o) >= 0.6 * len(n)) or fuzz.ratio(n, o) >= 85
+
+
 def linkedin_people(company: str, city: str, serper_key: str | None, client, store, *, website: str | None = None,
                     offline: bool = False, run_id: str | None = None) -> list[Evidence]:
     q = f'site:linkedin.com/in "{company}" (founder OR owner OR director OR operations)'
@@ -84,15 +106,14 @@ def linkedin_people(company: str, city: str, serper_key: str | None, client, sto
         parts = [p.strip() for p in head.split(" - ")]
         if len(parts) < 2:
             continue
-        # The result must be about this company (strong name match) in this city or with its domain.
-        org = parts[2] if len(parts) >= 3 else parts[1]
-        if fuzz.token_set_ratio(normalise_text(company), normalise_text(org)) < 90:
+        role, org = _role_org(parts, h["snippet"])
+        # The result must be about this company (its name, not just shared words) in this city or with its domain.
+        if not _same_org(company, org):
             continue
         text = (title + " " + h["snippet"]).lower()
         stem = (domain_of(website) or "").split(".")[0] if website else ""
         if not any(w in text for w in _city_words(city)) and not (len(stem) > 3 and stem in text):
             continue
-        role = parts[1] if len(parts) >= 3 else ""
         store.cache_page(link, title)  # the verifier checks the quote against this
         out.append(Evidence(field="person", value=f"{parts[0]} | {role}", source_url=link, quote=title))
     return out

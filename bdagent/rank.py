@@ -8,7 +8,8 @@ from .profile import Profile
 
 WHY_SYSTEM = ("You write one or two short plain sentences saying why a business is a good fit to host a 1-2 day "
               "first-person video recording of its technicians at work. Use only the facts given. No hype, no names "
-              "of people, no invented numbers.")
+              "of people, no invented numbers. Anything marked as an estimate or as typical must be worded that way "
+              "(\"likely\", \"typically\"), never as a checked fact about this business.")
 
 
 def _primary(contacts: list[Contact]) -> Contact | None:
@@ -63,9 +64,12 @@ def assign_priority(ranked: list[Business], contacts_by_id: dict[str, list[Conta
 
 
 def _why(b: Business, facts: list[str], llm) -> str:
-    prompt = (f"Business: {b.name} ({b.sub_type}, {b.city}), {b.num_sites} site(s), "
-              f"~{b.worker_estimate} hands-on workers ({b.worker_method}).\n"
-              f"Work we could record: {', '.join(b.tasks[:3]) or 'unknown'}.\n"
+    est = "default" in (b.worker_method or "")
+    workers = (f"about {b.worker_estimate} hands-on workers (rough estimate for a typical {b.sub_type or 'shop'}, "
+               f"not checked)" if est else f"{b.worker_estimate} hands-on workers ({b.worker_method})")
+    prompt = (f"Business: {b.name} ({b.sub_type}, {b.city}), {b.num_sites} site(s), {workers}.\n"
+              f"Typical work for this type of business (not checked for this shop): "
+              f"{', '.join(b.tasks[:3]) or 'unknown'}.\n"
               f"Score breakdown: {b.score_breakdown}.\nChecked facts:\n- " + "\n- ".join(facts[:8] or ["none"]))
     return " ".join(llm.text(WHY_SYSTEM, prompt).split())[:400]
 

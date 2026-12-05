@@ -9,3 +9,7 @@ followup_days: [0, 2, 3, 6, 10]
 candidate_pool: 200
 # Minimum fuzzy match (0-100) for a quote to count as found on its page.
 verify_threshold: 90
+
+# Pace AI calls to your plan's requests-per-minute limit (0 = no pacing).
+# Free Gemini limits are per Google project; see yours at https://aistudio.google.com/rate-limit
+llm_requests_per_minute: 0

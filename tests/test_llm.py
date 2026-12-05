@@ -62,3 +62,25 @@ def test_gemini_does_not_retry_bad_request():
     with pytest.raises(errors.ClientError):
         llm.text("s", "p")
     assert llm.client.models.calls == 1
+
+
+def test_throttled_llm_spaces_live_calls():
+    from bdagent.llm import Throttled
+
+    clock = {"t": 0.0}
+    waits = []
+
+    class Inner:
+        usage = {}
+
+        def text(self, s, p):
+            return "ok"
+
+    def sleep(sec):
+        waits.append(sec)
+        clock["t"] += sec
+
+    t = Throttled(Inner(), rpm=12, clock=lambda: clock["t"], sleep=sleep)  # one call every 5 s
+    for _ in range(3):
+        assert t.text("s", "p") == "ok"
+    assert waits == [5.0, 5.0]

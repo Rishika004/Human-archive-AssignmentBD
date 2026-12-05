@@ -46,3 +46,17 @@ def test_run_without_llm_key_or_bad_resume_gives_clear_message(tmp_path, monkeyp
     assert r.exit_code == 1 and "bdagent doctor" in r.output and r.exception is None or isinstance(r.exception, SystemExit)
     r = CliRunner().invoke(app, ["run", "--resume", "nope"])
     assert r.exit_code == 1 and "No run" in r.output
+
+
+def test_run_pool_option_overrides_candidate_pool(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    seen = {}
+    import bdagent.pipeline as pl
+
+    def fake(industry, city, target, settings, config, **kw):
+        seen["pool"] = config.candidate_pool
+        return None
+    monkeypatch.setattr(pl, "run_pipeline", fake)
+    r = CliRunner().invoke(app, ["run", "--industry", "x", "--city", "Hyderabad", "--pool", "60"])
+    assert r.exit_code == 0, r.output
+    assert seen["pool"] == 60

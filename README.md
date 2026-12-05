@@ -151,6 +151,29 @@ bdagent stats --pull-checks   # also reads "Checked by you" / "Edited by hand" f
 
 Tuning lives in `config.yaml`: daily caps, follow-up days, candidate pool (200), verifier threshold (90) and prices for cost estimates. Model names can be overridden with `BDAGENT_CLAUDE_MODEL` / `BDAGENT_GEMINI_MODEL`.
 
+## Free tier vs billed tier
+
+The agent runs on free API tiers, but they limit how big one run can be. Measured on a real run (Repair and Servicing, Hyderabad):
+
+- About **1 in 10 candidates** ends with a checked decision-maker, because small shops rarely name their owner online. So 50 rows need a pool of about 500.
+- Each candidate costs about **0.5 LLM calls** (only those with a website), plus about **2 per final row** (the "why" text and drafts). That's about 350 LLM calls and 1,000 Serper searches for 50 rows.
+
+| | Free tier | Billed tier |
+|---|---|---|
+| LLM (Gemini) | Requests per minute and per day are capped per project, and the limits change. See [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). Busy hours can return "503 high demand"; the agent retries, then stops with a resume command. | Much higher limits; a 50-row run finishes in one go |
+| Serper | 2,500 searches in total | Pay as you go |
+| Google Places | Monthly free credit | Same credit, then pay as you go |
+
+**Fitting a demo inside the free tier**
+
+```bash
+# both brief cities, ~20 rows: about 200 candidates, ~140 LLM calls
+bdagent run --industry "Repair and Servicing" --city "Delhi NCR,Hyderabad" --target 20 --pool 200
+```
+- Set `llm_requests_per_minute` in `config.yaml` a little below the per-minute limit on your rate-limit page (for example 8 if it says 10). The agent then spaces out its LLM calls instead of hitting 429 errors.
+- If the daily limit runs out, the run stops with `bdagent run --resume <run_id>`. Run that the next day; work already done is kept. Gemini's daily limit resets at midnight Pacific time.
+- On a billed key, drop `--target`/`--pool` (defaults: 50 rows, pool 200 per run, raise with `--pool 500`) and set `llm_requests_per_minute: 0`.
+
 ## Troubleshooting
 
 Start with `bdagent doctor`. Common cases:

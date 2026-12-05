@@ -52,6 +52,7 @@ class Config(BaseModel):
     caps: Caps = Field(default_factory=Caps)
     followup_days: list[int] = Field(default_factory=lambda: [0, 2, 3, 6, 10])
     candidate_pool: int = 200
+    llm_requests_per_minute: int = 0  # 0 = no pacing; set to your free-tier RPM
     verify_threshold: int = 90
     prices: dict[str, float] = Field(default_factory=dict)
 
