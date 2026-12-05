@@ -1,0 +1,122 @@
+"""Quality fixes from the speed-test run: shop type from the shop's own site, non-targets dropped,
+and a code check on the why sentence."""
+from bdagent.models import Business, Contact
+from bdagent.profile import Profile
+from bdagent.settings import Settings
+
+SITE = ("Abhishek Computer, Hyderabad. We repair laptops and desktops, replace screens and keyboards. "
+        "Walk in for chip level repair. ") * 4
+DOCTOR = ("Medify Health. Online doctor consultation and home care services in Hyderabad. "
+          "Book a blood test or ECG at home. ") * 4
+
+
+def profile():
+    return Profile(industry="Repair and Servicing", slug="repair", queries=["q {locality}"],
+                   sub_types={"mobile and laptop repair": 1.0, "two-wheeler service": 0.85,
+                              "appliance service centre": 0.9},
+                   localities={"Hyderabad": ["Ameerpet"]}, decision_titles=["Owner"], angle="Paid hours.",
+                   tasks={"mobile and laptop repair": ["replacing laptop screens"],
+                          "two-wheeler service": ["engine oil changes"]},
+                   default_techs_per_site={"mobile and laptop repair": 4, "two-wheeler service": 6})
+
+
+def _business(store, text, sub_type="two-wheeler service"):
+    run = store.create_run("r", "Hyderabad")
+    store.cache_page("https://shop.in/", text)
+    store.cache_page("links:https://shop.in/", "[]")
+    store.upsert_business(Business(id="b", run_id=run.id, name="Shop", city="Hyderabad", website="https://shop.in/",
+                                   sub_type=sub_type, place_id="p"))
+    return run
+
+
+def _enrich(store, run, answer):
+    from bdagent.enrich import enrich
+    from tests.conftest import FakeLLM
+
+    llm = FakeLLM({"Extracted": answer})
+    enrich(run, profile(), store, Settings(_env_file=None), llm, None, offline=True)
+    return store.business("b"), llm
+
+
+def test_shop_type_comes_from_its_own_site_when_quoted(store):
+    run = _business(store, SITE)
+    b, llm = _enrich(store, run, {"facts": [], "sub_type": "mobile and laptop repair",
+                                  "sub_type_quote": "We repair laptops and desktops"})
+    assert b.sub_type == "mobile and laptop repair"
+    assert b.tasks == ["replacing laptop screens"]
+    prompt = llm.calls[0][1]
+    assert "two-wheeler service" in prompt and "mobile and laptop repair" in prompt  # the choices are listed
+
+
+def test_shop_type_unchanged_when_quote_is_not_on_the_page(store):
+    run = _business(store, SITE)
+    b, _ = _enrich(store, run, {"facts": [], "sub_type": "mobile and laptop repair",
+                                "sub_type_quote": "We are Hyderabad's biggest laptop chain"})
+    assert b.sub_type == "two-wheeler service"
+
+
+def test_shop_type_must_be_one_of_the_profile_types(store):
+    run = _business(store, SITE)
+    b, _ = _enrich(store, run, {"facts": [], "sub_type": "computer shop", "sub_type_quote": "We repair laptops"})
+    assert b.sub_type == "two-wheeler service"
+
+
+def test_site_showing_it_is_not_this_industry_is_rejected_with_the_quote(store):
+    run = _business(store, DOCTOR, sub_type="appliance service centre")
+    b, _ = _enrich(store, run, {"facts": [], "sub_type": "none",
+                                "sub_type_quote": "Online doctor consultation and home care services"})
+    assert b.status == "rejected"
+    assert "Online doctor consultation" in b.reject_reason
+
+
+def test_not_this_industry_needs_a_real_quote(store):
+    run = _business(store, SITE)
+    b, _ = _enrich(store, run, {"facts": [], "sub_type": "none", "sub_type_quote": "We sell insurance"})
+    assert b.status != "rejected"
+
+
+def test_discover_types_by_name_before_search_phrase():
+    from bdagent.discover import _sub_type, type_of
+
+    p = profile()
+    assert _sub_type("bike service centre Ameerpet Sharma Laptop Clinic", p) != "mobile and laptop repair"  # old way
+    assert type_of("Sharma Laptop Clinic", [], "bike service centre Ameerpet", p) == "mobile and laptop repair"
+    assert type_of("Sharma Enterprises", [], "two wheeler service Ameerpet", p) == "two-wheeler service"  # fallback
+
+
+def _contact():
+    return Contact(id="c", business_id="b", role="primary", name="Vijay Garg", title="Managing Director",
+                   confidence="single_source", sources=["https://in.linkedin.com/in/v"])
+
+
+def _b(**kw):
+    return Business(id="b", run_id="r", name="Kanta Enterprises", city="Delhi NCR", sub_type="two-wheeler service",
+                    tasks=["engine oil changes"], worker_estimate=6,
+                    worker_method="1 sites × 6 techs (sub-type default)", **kw)
+
+
+def test_why_stating_typical_tasks_as_fact_is_replaced():
+    from bdagent.draft import checked_why
+
+    bad = "Kanta Enterprises employs technicians doing engine oil changes, a strong fit."
+    out = checked_why(bad, _b(), [_contact()])
+    assert out != bad and "engine oil changes" not in out.split(";")[0]
+
+
+def test_why_stating_estimated_worker_count_as_fact_is_replaced():
+    from bdagent.draft import checked_why
+
+    assert checked_why("The shop has 6 hands-on workers.", _b(), [_contact()]) != "The shop has 6 hands-on workers."
+
+
+def test_hedged_why_is_kept():
+    from bdagent.draft import checked_why
+
+    good = "Kanta Enterprises likely does engine oil changes every day. It typically has about 6 technicians."
+    assert checked_why(good, _b(), [_contact()]) == good
+
+
+def test_why_naming_the_person_is_replaced():
+    from bdagent.draft import checked_why
+
+    assert "Vijay" not in checked_why("Vijay Garg runs a busy shop.", _b(), [_contact()])

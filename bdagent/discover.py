@@ -108,6 +108,12 @@ def _sub_type(text: str, profile: Profile) -> str | None:
     return best if best_score > 0 else None
 
 
+def type_of(name: str, types: list[str], query: str, profile: Profile) -> str | None:
+    """The business's own name and Google categories decide; the search phrase that found it is only a fallback
+    (a laptop clinic found by a "bike service" search is still a laptop clinic)."""
+    return _sub_type(" ".join([name, " ".join(types)]), profile) or _sub_type(query, profile)
+
+
 def _is_place_name(name: str, city: str, profile: Profile) -> bool:
     """Listings named only after a place ("Koti,Hyderabad") are not a business we can name or contact."""
     place_words = set(normalise_name(city).split()) | {"india", "telangana", "delhi", "ncr", "new"}
@@ -151,11 +157,10 @@ def discover(run: Run, city: str, profile: Profile, store: Store, settings: Sett
         if not name or _is_negative(name, profile) or _is_place_name(name, city, profile):
             continue
         website = next((p["websiteUri"] for p in group if p.get("websiteUri") and not _shared(domain_of(p["websiteUri"]))), None)
-        text = " ".join([query_of.get(head["id"], ""), name, " ".join(head.get("types", []))])
         b = Business(
             id=new_id(), run_id=run.id, name=name, place_id=head["id"], website=website,
             maps_url=head.get("googleMapsUri"), phone=normalise_phone(head.get("nationalPhoneNumber")),
-            address=head.get("formattedAddress"), city=city, sub_type=_sub_type(text, profile),
+            address=head.get("formattedAddress"), city=city, sub_type=type_of(name, head.get("types", []), query_of.get(head["id"], ""), profile),
             num_sites=len(group), rating=head.get("rating"),
             review_count=sum(p.get("userRatingCount") or 0 for p in group), stage_done=["discover"],
         )

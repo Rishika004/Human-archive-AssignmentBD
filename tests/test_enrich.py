@@ -32,7 +32,7 @@ def test_extract_discards_facts_from_unfetched_pages(fake_llm, store):
         {"field": "person", "value": "Ravi Kumar | Owner", "source_url": "https://fixit.in/", "quote": "Ravi Kumar, Owner"},
         {"field": "person", "value": "Made Up | CEO", "source_url": "https://elsewhere.com/", "quote": "Made Up, CEO"},
     ]}})
-    facts = extract(b, {"https://fixit.in/": LONG}, llm, profile())
+    facts, _ = extract(b, {"https://fixit.in/": LONG}, llm, profile())
     assert [f.value for f in facts] == ["Ravi Kumar | Owner"]
 
 

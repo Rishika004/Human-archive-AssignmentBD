@@ -107,6 +107,34 @@ def draft_for(b: Business, primary: Contact, facts: list[Evidence], profile: Pro
     })
 
 
+HEDGES = ("likely", "typically", "usually", "probably", "may ", "might", "could", "often", "about ", "around ",
+          "estimated", "appears", "seems")
+
+
+def checked_why(why: str, b: Business, contacts: list[Contact]) -> str:
+    """Keep the AI's why sentence only if it follows the rules; otherwise use the plain reason from rank.
+    Rules: no person's name, and any sentence about the profile's typical tasks, an estimated worker count or
+    who the business employs must be hedged ("likely", "typically", ...)."""
+    from .rank import plain_why
+
+    text = " ".join(why.split())
+    if not text:
+        return plain_why(b, contacts)
+    business_words = set(re.findall(r"\w+", b.name.lower()))
+    for c in contacts:
+        if any(len(w) > 2 and w not in business_words and re.search(rf"\b{re.escape(w)}\b", text.lower())
+               for w in re.findall(r"\w+", c.name.lower())):
+            return plain_why(b, contacts)
+    estimated = b.worker_estimate and "default" in (b.worker_method or "")
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        s = sentence.lower()
+        unchecked = (any(t.lower() in s for t in b.tasks) or re.search(r"\bemploy", s)
+                     or (estimated and re.search(rf"(?<!\d){b.worker_estimate}(?!\d)", s)))
+        if unchecked and not any(h in s + " " for h in HEDGES):
+            return plain_why(b, contacts)
+    return text
+
+
 def draft_all(run: Run, profile: Profile, store, settings, llm, *, voice_note: bool = False, workers: int = 1) -> None:
     have = {m.business_id for m in store.messages(run.id)}
     todo = []
@@ -121,8 +149,8 @@ def draft_all(run: Run, profile: Profile, store, settings, llm, *, voice_note: b
     def one(item) -> None:
         b, p = item
         d = draft_for(b, p, store.evidence(b.id), profile, settings, llm)
-        if d.why:
-            b.why = d.why  # the plain reason from rank is replaced by the sentence
+        if d.why:  # the plain reason from rank is replaced by the sentence, if it passes the check
+            b.why = checked_why(d.why, b, store.contacts(b.id))
             store.upsert_business(b)
         for channel, step, field in SCHEDULE:
             subject = None

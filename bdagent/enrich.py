@@ -16,6 +16,7 @@ from .parallel import run_parallel
 from .profile import Profile
 from .sources.search import cached_serper
 from .sources.web import cached_links, fetch_page
+from .verify import quote_supported
 
 ALLOWED_FIELDS = {"service", "branch", "team_size", "person", "email", "phone", "legal_name", "locations_page"}
 MIN_READABLE = 200
@@ -29,23 +30,45 @@ Rules:
   team_size (a number of staff/technicians, digits only), person (format "Name | Title", only real named people
   with a role at this business), email, phone, legal_name (registered company name, e.g. "... Pvt Ltd"),
   locations_page (URL of a page listing their branches).
-- If a fact is not on the pages, leave it out. An empty list is a good answer."""
+- If a fact is not on the pages, leave it out. An empty list is a good answer.
+- sub_type: which ONE of the business types listed in the prompt this business is, judged from the pages, with
+  sub_type_quote: an exact quote (5-30 words) from a page that shows it. If the pages show the business does none
+  of the listed kinds of work (for example a clinic, a shop that only sells, or an online service), answer "none"
+  with the quote that shows what it really does. If you cannot tell, leave both empty."""
 
 
 class Extracted(BaseModel):
     facts: list[Evidence]
+    sub_type: str = ""
+    sub_type_quote: str = ""
 
 
-def extract(business: Business, pages: dict[str, str], llm, profile: Profile) -> list[Evidence]:
+def extract(business: Business, pages: dict[str, str], llm, profile: Profile) -> tuple[list[Evidence], Extracted]:
     body = "\n\n".join(f"=== PAGE {url} ===\n{text[:MAX_PAGE_CHARS]}" for url, text in pages.items())
-    prompt = (f"Business: {business.name} ({business.sub_type or profile.industry}, {business.city}).\n"
+    prompt = (f"Business: {business.name} ({business.city}). Industry: {profile.industry}.\n"
+              f"Business types to choose from for sub_type: {'; '.join(profile.sub_types)}.\n"
               f"Decision-maker titles we care about: {', '.join(profile.decision_titles)}.\n\n{body}")
     out: Extracted = llm.json(SYSTEM, prompt, Extracted)
     keep = []
     for f in out.facts:
         if f.source_url in pages and f.field in ALLOWED_FIELDS and f.value.strip() and f.quote.strip():
             keep.append(f.model_copy(update={"verified": False}))
-    return keep
+    return keep, out
+
+
+def apply_type(b: Business, out: Extracted, pages: dict[str, str], profile: Profile) -> None:
+    """Set the shop type from its own site, or drop it if the site shows it is not this industry.
+    Only when the quote is really on one of the fetched pages; otherwise keep the search-based type."""
+    quote = out.sub_type_quote.strip()
+    if not quote or not any(quote_supported(quote, text) for text in pages.values()):
+        return
+    choice = out.sub_type.strip().lower()
+    match = next((st for st in profile.sub_types if st.lower() == choice), None)
+    if match:
+        b.sub_type = match
+    elif choice == "none":
+        b.status = "rejected"
+        b.reject_reason = f'site shows it is not a {profile.industry} business: "{quote}"'
 
 
 def estimate_workers(b: Business, ev: list[Evidence], job_ads: int, profile: Profile) -> tuple[int, str]:
@@ -103,7 +126,8 @@ def _enrich_one(b: Business, run: Run, profile: Profile, store, settings, llm, c
             subs = pick_subpages(cached_links(b.website, store))
             texts = run_parallel(lambda u: fetch_page(u, store, client, offline=offline, run_id=run.id), subs, len(subs))
             pages = {b.website: home, **{u: t for u, t in zip(subs, texts) if t.strip()}}
-            ev = extract(b, pages, llm, profile)
+            ev, out = extract(b, pages, llm, profile)
+            apply_type(b, out, pages, profile)
             for e in ev:
                 store.add_evidence(b.id, e)
     job_ads = 0 if offline else _job_ads(b, settings, client, store, run)
