@@ -6,6 +6,7 @@ never parse free text.
 from __future__ import annotations
 
 import os
+import time
 from typing import Protocol, TypeVar
 
 from pydantic import BaseModel
@@ -77,6 +78,21 @@ class GeminiLLM:
         self.client = genai.Client(api_key=api_key)
         self.model = model
         self.usage = {"input_tokens": 0, "output_tokens": 0}
+        self.sleep = time.sleep
+
+    RETRY_CODES = (429, 500, 502, 503, 504)
+    BACKOFF = (5, 15, 30, 60, 90)  # free-tier per-minute limits need up to a minute
+
+    def _generate(self, **kw):
+        from google.genai import errors
+
+        for wait in (*self.BACKOFF, None):
+            try:
+                return self.client.models.generate_content(**kw)
+            except errors.APIError as exc:
+                if wait is None or getattr(exc, "code", None) not in self.RETRY_CODES:
+                    raise
+                self.sleep(wait)
 
     def _track(self, resp) -> None:
         meta = getattr(resp, "usage_metadata", None)
@@ -87,7 +103,7 @@ class GeminiLLM:
     def json(self, system: str, prompt: str, schema: type[T]) -> T:
         from google.genai import types
 
-        resp = self.client.models.generate_content(
+        resp = self._generate(
             model=self.model,
             contents=prompt,
             config=types.GenerateContentConfig(
@@ -102,7 +118,7 @@ class GeminiLLM:
     def text(self, system: str, prompt: str) -> str:
         from google.genai import types
 
-        resp = self.client.models.generate_content(
+        resp = self._generate(
             model=self.model, contents=prompt, config=types.GenerateContentConfig(system_instruction=system)
         )
         self._track(resp)
