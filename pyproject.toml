@@ -25,6 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = ["edge-tts>=6.1"]
+ui = ["streamlit>=1.40"]
 dev = ["pytest>=8", "respx>=0.21"]
 
 [project.scripts]

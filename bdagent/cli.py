@@ -1,4 +1,4 @@
-"""Command line: bdagent doctor | run | profile | followup | stats."""
+"""Command line: bdagent doctor | run | profile | followup | stats | ui."""
 from __future__ import annotations
 
 import sys
@@ -201,3 +201,22 @@ def export(run_id: str = typer.Option(None, "--run"), out: str = typer.Option(..
 
 if __name__ == "__main__":
     app()
+
+
+@app.command()
+def ui(port: int = typer.Option(8501, help="Port for the local page")) -> None:
+    """Open the bdagent screen in your browser (safe mode only)."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        typer.echo('Install the UI first: pip install -e ".[ui]"')
+        raise typer.Exit(1)
+    env = {**os.environ, "BDAGENT_DB": str(Path(_settings().db_path).resolve())}
+    app_file = Path(__file__).parent / "ui" / "app.py"
+    raise typer.Exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app_file),
+                                      "--server.port", str(port)], env=env))
