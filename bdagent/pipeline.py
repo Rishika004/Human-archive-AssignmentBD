@@ -67,6 +67,14 @@ def _url_of(exc: BaseException) -> str | None:
         return None
 
 
+def _batches(pool: list, size: int):
+    """Best candidates first: a website (more to check), then most reviews and sites. Rejected ones are skipped."""
+    order = sorted((b for b in pool if b.status != "rejected"),
+                   key=lambda b: (not b.website, -(b.review_count or 0), -b.num_sites))
+    for i in range(0, len(order), size):
+        yield order[i:i + size]
+
+
 def run_pipeline(industry: str, city: str, target: int, settings, config, *, resume: str | None = None,
                  offline: bool = False, yes: bool = False, send: bool = False, live: bool = False,
                  voice_note: bool = False, handoff: str | None = None, auto_approve: bool = False,
@@ -130,12 +138,22 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
             if not store.get_run(run.id).counters.get(key):
                 stage("discover", lambda c=c: discover(run, c, profile, store, settings, client, per_city, search=search_fn))
                 store.set_counter(run.id, key, 1)
-        stage("enrich", lambda: enrich(run, profile, store, settings, cllm, client, offline=offline))
-        stage("contacts", lambda: find_contacts(run, profile, store, settings, client, offline=offline))
-        counts = stage("verify", lambda: verify(run, store, settings, client, threshold=config.verify_threshold,
-                                                 offline=offline, profile=profile))
+        w = max(config.workers, 1)
+        for batch in _batches(store.businesses(run.id), max(config.batch_size, 1)):
+            if sum(b.status == "verified" for b in store.businesses(run.id)) >= target:
+                break  # enough rows already: leave the rest of the pool unchecked
+            ids = {b.id for b in batch}
+            stage("enrich", lambda: enrich(run, profile, store, settings, cllm, client, offline=offline,
+                                           workers=w, only=ids))
+            stage("contacts", lambda: find_contacts(run, profile, store, settings, client, offline=offline,
+                                                    workers=w, only=ids))
+            stage("verify", lambda: verify(run, store, settings, client, threshold=config.verify_threshold,
+                                           offline=offline, profile=profile, only=ids))
+        bs = store.businesses(run.id)
+        counts = {s: sum(b.status == s for b in bs) for s in ("verified", "needs_review", "rejected", "candidate")}
         echo(f"Checked: {counts['verified']} verified, {counts['needs_review']} need review, "
-             f"{counts['rejected']} rejected.")
+             f"{counts['rejected']} rejected" + (f", {counts['candidate']} not checked (target reached)."
+                                                 if counts["candidate"] else "."))
         top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
         echo(f"Ranked {len(top)} businesses.")
         write_csv(run, store, Path(out_dir))  # the list is safe on disk before any drafting
@@ -164,7 +182,8 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
 def _after_rank(run, profile, store, settings, config, llm, client, stage, echo, **opts) -> None:
     """Draft for every ranked row (fills the sheet's message columns); review and send only with --send."""
     try:
-        stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"]))
+        stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"],
+                                         workers=max(config.workers, 1)))
     except StageError as exc:
         if not (opts["offline"] and isinstance(exc.__cause__, OfflineMiss)):
             raise

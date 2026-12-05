@@ -311,14 +311,3 @@ def test_place_named_only_after_a_locality_is_dropped(store):
     p = profile().model_copy(update={"localities": {"Hyderabad": ["Koti, Hyderabad"]}})
     out = discover(run, "Hyderabad", p, store, Settings(_env_file=None), None, 10, search=lambda *a: places)
     assert [b.name for b in out] == ["Fixit Mobile Repair"]
-
-
-def test_why_prompt_marks_default_worker_estimate_as_estimate(fake_llm):
-    from bdagent.rank import _why
-
-    llm = fake_llm({"text": "ok"})
-    b = Business(id="b", run_id="r", name="F", city="Hyderabad", worker_estimate=4,
-                 worker_method="1 sites × 4 techs (sub-type default)", tasks=["replacing screens"])
-    _why(b, [], llm)
-    prompt = llm.calls[0][1]
-    assert "estimate" in prompt.lower() and "typical" in prompt.lower()

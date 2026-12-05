@@ -6,11 +6,6 @@ import math
 from .models import Business, Contact, Run
 from .profile import Profile
 
-WHY_SYSTEM = ("You write one or two short plain sentences saying why a business is a good fit to host a 1-2 day "
-              "first-person video recording of its technicians at work. Use only the facts given. No hype, no names "
-              "of people, no invented numbers. Anything marked as an estimate or as typical must be worded that way "
-              "(\"likely\", \"typically\"), never as a checked fact about this business.")
-
 
 def _primary(contacts: list[Contact]) -> Contact | None:
     return next((c for c in contacts if c.role == "primary"), contacts[0] if contacts else None)
@@ -63,18 +58,21 @@ def assign_priority(ranked: list[Business], contacts_by_id: dict[str, list[Conta
             b.priority = "Low"
 
 
-def _why(b: Business, facts: list[str], llm) -> str:
-    est = "default" in (b.worker_method or "")
-    workers = (f"about {b.worker_estimate} hands-on workers (rough estimate for a typical {b.sub_type or 'shop'}, "
-               f"not checked)" if est else f"{b.worker_estimate} hands-on workers ({b.worker_method})")
-    prompt = (f"Business: {b.name} ({b.sub_type}, {b.city}), {b.num_sites} site(s), {workers}.\n"
-              f"Typical work for this type of business (not checked for this shop): "
-              f"{', '.join(b.tasks[:3]) or 'unknown'}.\n"
-              f"Score breakdown: {b.score_breakdown}.\nChecked facts:\n- " + "\n- ".join(facts[:8] or ["none"]))
-    return " ".join(llm.text(WHY_SYSTEM, prompt).split())[:400]
+def plain_why(b: Business, contacts: list[Contact]) -> str:
+    """A reason built from checked numbers, no LLM. The draft stage replaces it with a sentence."""
+    p = _primary(contacts)
+    parts = [f"{b.num_sites} sites" if b.num_sites > 1 else "1 site"]
+    if b.review_count:
+        parts.append(f"{b.review_count} Google reviews")
+    if p:
+        who = p.title or "decision-maker"
+        parts.append(f"{who} named by {len(p.sources)} sources" if p.confidence == "verified" else f"{who} (1 source)")
+    if b.tasks:
+        parts.append(f"typically {b.tasks[0]}")
+    return "; ".join(parts) + "."
 
 
-def rank(run: Run, profile: Profile, store, llm, target: int = 50) -> list[Business]:
+def rank(run: Run, profile: Profile, store, llm=None, target: int = 50) -> list[Business]:
     pool = store.businesses(run.id)
     contacts = {b.id: store.contacts(b.id) for b in pool}
     for b in pool:
@@ -86,8 +84,7 @@ def rank(run: Run, profile: Profile, store, llm, target: int = 50) -> list[Busin
     for i, b in enumerate(top, 1):
         b.rank = i
         if not b.why:
-            facts = [f"{e.field}: {e.value}" for e in store.evidence(b.id) if e.verified and e.field != "person"]
-            b.why = _why(b, facts, llm)
+            b.why = plain_why(b, contacts[b.id])
     for b in pool:
         if "rank" not in b.stage_done:
             b.stage_done.append("rank")

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from rapidfuzz import fuzz
 
 from .models import Business, Evidence, Run
+from .parallel import run_parallel
 from .profile import Profile
 from .sources.search import cached_serper
 from .sources.web import cached_links, fetch_page
@@ -80,28 +81,42 @@ def _job_ads(b: Business, settings, client, store, run: Run) -> int:
     return sum(1 for h in hits if first in (h["title"] + h["snippet"]).lower())
 
 
-def enrich(run: Run, profile: Profile, store, settings, llm, client: httpx.Client, *, offline: bool = False) -> None:
-    for b in store.businesses(run.id):
-        if "enrich" in b.stage_done or b.status == "rejected":
-            continue
-        ev: list[Evidence] = []
-        if b.website:
-            home = fetch_page(b.website, store, client, offline=offline, run_id=run.id)
-            if len(home.strip()) < MIN_READABLE:
-                b.status, b.reject_reason = "needs_review", "no readable website"
-            else:
-                pages = {b.website: home}
-                for url in cached_links(b.website, store):
-                    text = fetch_page(url, store, client, offline=offline, run_id=run.id)
-                    if text.strip():
-                        pages[url] = text
-                ev = extract(b, pages, llm, profile)
-                for e in ev:
-                    store.add_evidence(b.id, e)
-        job_ads = 0 if offline else _job_ads(b, settings, client, store, run)
-        if job_ads:
-            b.signals.append(f"{job_ads} technician job ads on Naukri")
-        b.tasks = map_tasks(ev, b, profile)
-        b.worker_estimate, b.worker_method = estimate_workers(b, ev, job_ads, profile)
-        b.stage_done.append("enrich")
-        store.upsert_business(b)
+MAX_SUBPAGES = 3
+# Pages most likely to name the owner or team come first; careers and store locators rarely do.
+_PREFER = ("team", "founder", "leadership", "management", "about", "contact", "branch", "location", "store", "career")
+
+
+def pick_subpages(links: list[str], limit: int = MAX_SUBPAGES) -> list[str]:
+    def rank(url: str) -> int:
+        path = url.lower().rsplit("/", 2)[-2:]
+        return next((i for i, word in enumerate(_PREFER) if word in "/".join(path)), len(_PREFER))
+    return sorted(links, key=rank)[:limit]
+
+
+def _enrich_one(b: Business, run: Run, profile: Profile, store, settings, llm, client, offline: bool) -> None:
+    ev: list[Evidence] = []
+    if b.website:
+        home = fetch_page(b.website, store, client, offline=offline, run_id=run.id)
+        if len(home.strip()) < MIN_READABLE:
+            b.status, b.reject_reason = "needs_review", "no readable website"
+        else:
+            subs = pick_subpages(cached_links(b.website, store))
+            texts = run_parallel(lambda u: fetch_page(u, store, client, offline=offline, run_id=run.id), subs, len(subs))
+            pages = {b.website: home, **{u: t for u, t in zip(subs, texts) if t.strip()}}
+            ev = extract(b, pages, llm, profile)
+            for e in ev:
+                store.add_evidence(b.id, e)
+    job_ads = 0 if offline else _job_ads(b, settings, client, store, run)
+    if job_ads:
+        b.signals.append(f"{job_ads} technician job ads on Naukri")
+    b.tasks = map_tasks(ev, b, profile)
+    b.worker_estimate, b.worker_method = estimate_workers(b, ev, job_ads, profile)
+    b.stage_done.append("enrich")
+    store.upsert_business(b)
+
+
+def enrich(run: Run, profile: Profile, store, settings, llm, client: httpx.Client, *, offline: bool = False,
+           workers: int = 1, only: set[str] | None = None) -> None:
+    todo = [b for b in store.businesses(run.id)
+            if "enrich" not in b.stage_done and b.status != "rejected" and (only is None or b.id in only)]
+    run_parallel(lambda b: _enrich_one(b, run, profile, store, settings, llm, client, offline), todo, workers)

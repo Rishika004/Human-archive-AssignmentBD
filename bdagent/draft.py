@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .db import new_id
 from .models import Business, Contact, Evidence, Message, Run
+from .parallel import run_parallel
 from .profile import Profile
 
 OPT_OUT = "If this isn't relevant, reply 'no' and I won't write again."
@@ -24,7 +25,10 @@ Rules:
 - email_bump (day 3): 2 lines, polite nudge. email_final (day 10): 2 lines, last note, easy to say no.
 - linkedin_note: under 300 characters. linkedin_dm (after connecting): 3 short lines.
 - whatsapp_text: 2 short lines in simple Hinglish.
-- Sign emails with the sender's name and organisation given below. Never claim to be from any other company."""
+- Sign emails with the sender's name and organisation given below. Never claim to be from any other company.
+- why: one or two plain sentences for our own team saying why this business is a good fit to host the recording.
+  No names of people. Anything marked as an estimate or as typical must be worded that way ("likely",
+  "typically"), never as a checked fact about this business."""
 
 
 class Drafts(BaseModel):
@@ -35,6 +39,7 @@ class Drafts(BaseModel):
     linkedin_note: str
     linkedin_dm: str
     whatsapp_text: str
+    why: str = ""
 
 
 def _primary(contacts: list[Contact]) -> Contact | None:
@@ -77,8 +82,15 @@ def _with_opt_out(body: str) -> str:
 
 def draft_for(b: Business, primary: Contact, facts: list[Evidence], profile: Profile, settings, llm) -> Drafts:
     checked = [f"- {e.field}: {e.value}" for e in facts if e.verified and e.field not in ("person", "email", "phone")]
-    prompt = (f"Business: {b.name}, {b.sub_type or profile.industry}, {b.city}, {b.num_sites} site(s).\n"
-              f"Work we would film: {', '.join(b.tasks[:3]) or 'their everyday repair work'}.\n"
+    if b.worker_estimate and "default" in (b.worker_method or ""):
+        workers = f"about {b.worker_estimate} hands-on workers (rough estimate for a typical shop of this type, not checked)"
+    elif b.worker_estimate:
+        workers = f"{b.worker_estimate} hands-on workers ({b.worker_method})"
+    else:
+        workers = "number of workers unknown"
+    prompt = (f"Business: {b.name}, {b.sub_type or profile.industry}, {b.city}, {b.num_sites} site(s), {workers}.\n"
+              f"Work we would film (typical for this type of business, not checked for this shop): "
+              f"{', '.join(b.tasks[:3]) or 'their everyday repair work'}.\n"
               f"Person: {primary.name} ({primary.title or 'decision-maker'}).\n"
               f"Why they might say yes: {profile.angle}\n"
               f"Checked facts:\n" + ("\n".join(checked[:10]) or "- none beyond the listing") + "\n"
@@ -91,22 +103,32 @@ def draft_for(b: Business, primary: Contact, facts: list[Evidence], profile: Pro
         "email_final": _no_links(d.email_final),
         "linkedin_note": _trim(_no_links(d.linkedin_note), 300),
         "linkedin_dm": _no_links(d.linkedin_dm),
+        "why": " ".join(d.why.split())[:400],
     })
 
 
-def draft_all(run: Run, profile: Profile, store, settings, llm, *, voice_note: bool = False) -> None:
+def draft_all(run: Run, profile: Profile, store, settings, llm, *, voice_note: bool = False, workers: int = 1) -> None:
     have = {m.business_id for m in store.messages(run.id)}
+    todo = []
     for b in sorted((b for b in store.businesses(run.id) if b.rank), key=lambda b: b.rank):
         contacts = store.contacts(b.id)
         p = _primary(contacts)
         b.first_channel = first_channel(b, contacts, voice_note)
         store.upsert_business(b)
-        if not p or b.id in have:
-            continue
+        if p and b.id not in have:
+            todo.append((b, p))
+
+    def one(item) -> None:
+        b, p = item
         d = draft_for(b, p, store.evidence(b.id), profile, settings, llm)
+        if d.why:
+            b.why = d.why  # the plain reason from rank is replaced by the sentence
+            store.upsert_business(b)
         for channel, step, field in SCHEDULE:
             subject = None
             if channel == "email":
                 subject = d.email_subject if step == 0 else f"Re: {d.email_subject}"
             store.add_message(Message(id=new_id(), contact_id=p.id, business_id=b.id, channel=channel, step=step,
                                       subject=subject, body=getattr(d, field)))
+
+    run_parallel(one, todo, workers)

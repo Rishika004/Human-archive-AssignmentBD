@@ -59,7 +59,7 @@ def test_assign_priority():
     assert ranked[35].priority == "Low"
 
 
-def test_rank_excludes_needs_review_and_writes_why(store, fake_llm):
+def test_rank_excludes_needs_review_and_writes_plain_why(store, fake_llm):
     run = store.create_run("r", "Hyderabad")
     for x in [b("a", sites=5), b("b"), b("c", status="needs_review"), b("d", status="rejected")]:
         x.run_id = run.id
@@ -69,6 +69,7 @@ def test_rank_excludes_needs_review_and_writes_why(store, fake_llm):
     llm = fake_llm({"text": "Five branches doing board-level repair."})
     out = rank(run, profile(), store, llm, target=50)
     assert [x.id for x in out] == ["a", "b"]
-    assert out[0].rank == 1 and out[0].why == "Five branches doing board-level repair."
+    assert out[0].rank == 1 and out[0].why.startswith("5 sites")
+    assert llm.calls == []  # the sentence is written later, in the same call as the drafts
     assert store.business("a").priority == "High" and store.business("b").priority == "Medium"
     assert store.business("c").rank is None

@@ -68,8 +68,10 @@ profile → discover → enrich → contacts → verify → rank → sheet → d
 | enrich | Reads the business's own site (home + about/contact/team pages). The LLM may only return facts with an exact quote from those pages. Facts pointing at pages we did not fetch are thrown away. Staff size comes from job ads, then the site, then a per-sub-type default, and the method is shown in the sheet. |
 | contacts | People from the website, company directors from the MCA register (via Zauba Corp pages, best effort), and LinkedIn profiles via Google search (Serper). Emails come from the site; otherwise the first-name pattern is used only if the domain accepts mail (MX); otherwise a generic inbox. |
 | verify | No AI. Each quote must fuzzy-match (≥ 90) the cached page. A person needs their name inside the quote. A person is verified with two kinds of source, single-source with one, and dropped with none. Businesses without a named person go to **Needs review**, not into the top 50. |
-| rank | A transparent score: sites 0.30, skill 0.25, size 0.20, fast-yes 0.15, contactability 0.10, minus penalties. The breakdown is kept for each row. Priority: High = top 15 with a verified contact, Medium = next 20, Low = the rest. |
+| rank | No AI. A transparent score: sites 0.30, skill 0.25, size 0.20, fast-yes 0.15, contactability 0.10, minus penalties. The breakdown is kept for each row. Priority: High = top 15 with a verified contact, Medium = next 20, Low = the rest. |
 | draft | Email (≤ 5 lines, no links, opt-out line), LinkedIn note (≤ 300 chars), DM and follow-ups, written from **checked facts only**. |
+
+**Speed.** Eight businesses are handled at the same time (`workers` in `config.yaml`), because most of the time is spent waiting on websites and APIs. Candidates are checked best-first (a website, then most reviews) in rounds of `batch_size` (40), and checking stops as soon as enough rows are verified, so the rest of the pool costs nothing. Each site gives the home page plus at most 3 team/about/contact pages. The LLM runs with low thinking (`BDAGENT_GEMINI_THINKING`, default `low`), and the "why" sentence is written in the same call as the drafts.
 
 Every stage skips work already done. If anything stops a run (quota, network), the error names the stage, the business, the URL and the exact command to continue:
 ```
@@ -149,7 +151,7 @@ bdagent stats --pull-checks   # also reads "Checked by you" / "Edited by hand" f
 | `SENDER_NAME` / `SENDER_ORG` | Who the messages are from. Never claim an organisation you are not authorised to speak for. |
 | `DB_PATH` | The SQLite file (default `bdagent.db`). |
 
-Tuning lives in `config.yaml`: daily caps, follow-up days, candidate pool (200), verifier threshold (90) and prices for cost estimates. Model names can be overridden with `BDAGENT_CLAUDE_MODEL` / `BDAGENT_GEMINI_MODEL`.
+Tuning lives in `config.yaml`: daily caps, follow-up days, candidate pool (200), workers (8), batch size (40), verifier threshold (90) and prices for cost estimates. Model names can be overridden with `BDAGENT_CLAUDE_MODEL` / `BDAGENT_GEMINI_MODEL`.
 
 ## Free tier vs billed tier
 

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bdagent architecture</title>
+<style>
+  body { margin: 0; padding: 24px; background: #FAF9F5; font-family: "Segoe UI", system-ui, sans-serif; color: #2C2C2A; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; color: #5F5E5A; font-size: 14px; }
+  svg { width: 100%; max-width: 1040px; height: auto; display: block; }
+  svg text { font-family: "Segoe UI", system-ui, sans-serif; }
+  .t { font-size: 15px; font-weight: 600; }
+  .s { font-size: 12.5px; }
+  .h { font-size: 15px; font-weight: 600; fill: #2C2C2A; }
+  .n { font-size: 12.5px; fill: #5F5E5A; }
+  .legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 13px; color: #444441; margin-top: 12px; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); border: 1px solid var(--b); }
+</style>
+</head>
+<body>
+<h1>bdagent: how it works</h1>
+<p class="sub">Industry + city in. A checked, ranked list out. Outreach only with --send, and in safe mode only to your own test contacts.</p>
+
+<svg viewBox="0 0 1000 790" role="img" aria-label="bdagent architecture diagram">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Input -->
+  <rect x="420" y="20" width="180" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+  <text class="t" x="510" y="49" text-anchor="middle" fill="#444441">Industry + city</text>
+  <rect x="640" y="20" width="200" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/>
+  <text class="t" x="740" y="40" text-anchor="middle" fill="#444441">Industry profile</text>
+  <text class="s" x="740" y="58" text-anchor="middle" fill="#5F5E5A">YAML, written if missing</text>
+  <line x1="638" y1="44" x2="604" y2="44" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="510" y1="68" x2="510" y2="106" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- External sources column -->
+  <text class="h" x="20" y="104">Outside sources</text>
+  <g>
+    <rect x="20" y="116" width="170" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+    <text class="t" x="105" y="143" text-anchor="middle" fill="#0C447C">Google Places</text>
+    <rect x="20" y="170" width="170" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+    <text class="t" x="105" y="197" text-anchor="middle" fill="#0C447C">Shop websites</text>
+    <rect x="20" y="224" width="170" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+    <text class="t" x="105" y="251" text-anchor="middle" fill="#0C447C">Serper (LinkedIn)</text>
+    <rect x="20" y="278" width="170" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+    <text class="t" x="105" y="305" text-anchor="middle" fill="#0C447C">MCA register</text>
+    <rect x="20" y="332" width="170" height="44" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+    <text class="t" x="105" y="359" text-anchor="middle" fill="#0C447C">Gemini / Claude</text>
+  </g>
+  <path d="M190 246 L200 246 L200 180 L218 180" fill="none" stroke="#185FA5" marker-end="url(#a)"/>
+
+  <!-- Stage 1 container -->
+  <rect x="220" y="110" width="760" height="140" rx="14" fill="#FBFAFF" stroke="#7F77DD" stroke-dasharray="5 4"/>
+  <text class="h" x="240" y="136">1. Find and check</text>
+  <text class="n" x="960" y="136" text-anchor="end">runs every time</text>
+  <g>
+    <rect x="235" y="160" width="130" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text class="t" x="300" y="186" text-anchor="middle" fill="#3C3489">Discover</text>
+    <text class="s" x="300" y="207" text-anchor="middle" fill="#534AB7">find shops, merge</text>
+    <rect x="385" y="160" width="130" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text class="t" x="450" y="186" text-anchor="middle" fill="#3C3489">Enrich</text>
+    <text class="s" x="450" y="207" text-anchor="middle" fill="#534AB7">facts + quotes</text>
+    <rect x="535" y="160" width="130" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text class="t" x="600" y="186" text-anchor="middle" fill="#3C3489">Contacts</text>
+    <text class="s" x="600" y="207" text-anchor="middle" fill="#534AB7">owner + backup</text>
+    <rect x="685" y="160" width="130" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+    <text class="t" x="750" y="186" text-anchor="middle" fill="#3C3489">Verify</text>
+    <text class="s" x="750" y="207" text-anchor="middle" fill="#534AB7">no AI, quote on page</text>
+    <rect x="835" y="160" width="130" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text class="t" x="900" y="186" text-anchor="middle" fill="#3C3489">Rank</text>
+    <text class="s" x="900" y="207" text-anchor="middle" fill="#534AB7">score, top N</text>
+  </g>
+  <line x1="366" y1="192" x2="383" y2="192" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="516" y1="192" x2="533" y2="192" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="666" y1="192" x2="683" y2="192" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="816" y1="192" x2="833" y2="192" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- Rejected / needs review side note -->
+  <text class="n" x="750" y="270" text-anchor="middle">fails the check → dropped or "Needs review", never guessed</text>
+  <line x1="600" y1="250" x2="600" y2="346" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- Store -->
+  <rect x="20" y="410" width="170" height="96" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+  <text class="t" x="105" y="436" text-anchor="middle" fill="#444441">SQLite store</text>
+  <text class="s" x="105" y="458" text-anchor="middle" fill="#5F5E5A">every page, search</text>
+  <text class="s" x="105" y="475" text-anchor="middle" fill="#5F5E5A">and AI answer saved</text>
+  <text class="s" x="105" y="494" text-anchor="middle" fill="#5F5E5A">resume · offline · stats</text>
+  <path d="M190 458 L218 458 M212 458 L212 238 L218 238" fill="none" stroke="#888780" stroke-dasharray="3 3"/>
+
+  <!-- Stage 2 container -->
+  <rect x="220" y="350" width="760" height="140" rx="14" fill="#F7FCFA" stroke="#1D9E75" stroke-dasharray="5 4"/>
+  <text class="h" x="240" y="376">2. Reach out</text>
+  <text class="n" x="960" y="376" text-anchor="end">only with --send</text>
+  <g>
+    <rect x="235" y="400" width="130" height="64" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+    <text class="t" x="300" y="426" text-anchor="middle" fill="#085041">Sheet + CSV</text>
+    <text class="s" x="300" y="447" text-anchor="middle" fill="#0F6E56">50 rows + Evidence</text>
+    <rect x="385" y="400" width="130" height="64" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+    <text class="t" x="450" y="426" text-anchor="middle" fill="#085041">Draft</text>
+    <text class="s" x="450" y="447" text-anchor="middle" fill="#0F6E56">checked facts only</text>
+    <rect x="535" y="400" width="130" height="64" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+    <text class="t" x="600" y="426" text-anchor="middle" fill="#085041">Review</text>
+    <text class="s" x="600" y="447" text-anchor="middle" fill="#0F6E56">you approve / edit</text>
+    <rect x="685" y="400" width="130" height="64" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+    <text class="t" x="750" y="426" text-anchor="middle" fill="#085041">Send</text>
+    <text class="s" x="750" y="447" text-anchor="middle" fill="#0F6E56">day 0, daily caps</text>
+    <rect x="835" y="400" width="130" height="64" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+    <text class="t" x="900" y="426" text-anchor="middle" fill="#085041">Follow-up</text>
+    <text class="s" x="900" y="447" text-anchor="middle" fill="#0F6E56">day 2 · 3 · 6 · 10</text>
+  </g>
+  <line x1="366" y1="432" x2="383" y2="432" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="516" y1="432" x2="533" y2="432" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="666" y1="432" x2="683" y2="432" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="816" y1="432" x2="833" y2="432" stroke="#5F5E5A" marker-end="url(#a)"/>
+  <line x1="600" y1="490" x2="600" y2="516" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- Safe mode gate -->
+  <rect x="420" y="518" width="360" height="62" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="2"/>
+  <text class="t" x="600" y="543" text-anchor="middle" fill="#633806">Safe mode gate</text>
+  <text class="s" x="600" y="564" text-anchor="middle" fill="#854F0B">every recipient rewritten to your TEST_ contacts</text>
+  <text class="n" x="405" y="545" text-anchor="end">--live needs all TEST_ set</text>
+  <text class="n" x="405" y="563" text-anchor="end">+ typing "SEND TO REAL BUSINESSES"</text>
+  <line x1="600" y1="580" x2="600" y2="606" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- Channels -->
+  <text class="h" x="230" y="626">Channels</text>
+  <g>
+    <rect x="230" y="638" width="170" height="56" rx="8" fill="#FAECE7" stroke="#993C1D"/>
+    <text class="t" x="315" y="661" text-anchor="middle" fill="#712B13">Email</text>
+    <text class="s" x="315" y="680" text-anchor="middle" fill="#993C1D">Gmail API</text>
+    <rect x="420" y="638" width="170" height="56" rx="8" fill="#FAECE7" stroke="#993C1D"/>
+    <text class="t" x="505" y="661" text-anchor="middle" fill="#712B13">LinkedIn invite + DM</text>
+    <text class="s" x="505" y="680" text-anchor="middle" fill="#993C1D">Unipile</text>
+    <rect x="610" y="638" width="170" height="56" rx="8" fill="#FAECE7" stroke="#993C1D" stroke-dasharray="4 3"/>
+    <text class="t" x="695" y="661" text-anchor="middle" fill="#712B13">WhatsApp voice note</text>
+    <text class="s" x="695" y="680" text-anchor="middle" fill="#993C1D">extra A · WaSender</text>
+    <rect x="800" y="638" width="170" height="56" rx="8" fill="#FAECE7" stroke="#993C1D" stroke-dasharray="4 3"/>
+    <text class="t" x="885" y="661" text-anchor="middle" fill="#712B13">AI phone call</text>
+    <text class="s" x="885" y="680" text-anchor="middle" fill="#993C1D">extra B · CallFlow API</text>
+  </g>
+  <line x1="600" y1="694" x2="600" y2="720" stroke="#5F5E5A" marker-end="url(#a)"/>
+
+  <!-- Destination -->
+  <rect x="420" y="722" width="360" height="48" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+  <text class="t" x="600" y="751" text-anchor="middle" fill="#444441">Your own email, LinkedIn and phone</text>
+</svg>
+
+<div class="legend">
+  <span style="--c:#E6F1FB;--b:#185FA5">outside services it reads</span>
+  <span style="--c:#EEEDFE;--b:#534AB7">find and check</span>
+  <span style="--c:#E1F5EE;--b:#0F6E56">reach out</span>
+  <span style="--c:#FAEEDA;--b:#854F0B">safety gate</span>
+  <span style="--c:#FAECE7;--b:#993C1D">sending channels (dashed = optional extra)</span>
+</div>
+</body>
+</html>

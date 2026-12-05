@@ -92,9 +92,11 @@ def _same_person(a: str, b: str) -> bool:
 
 
 def verify(run: Run, store, settings, client: httpx.Client | None, *, threshold: int = 90,
-           offline: bool = False, profile=None) -> dict[str, int]:
+           offline: bool = False, profile=None, only: set[str] | None = None) -> dict[str, int]:
     counts = {"verified": 0, "needs_review": 0, "rejected": 0}
     for b in store.businesses(run.id):
+        if only is not None and b.id not in only:
+            continue
         if b.status == "rejected" and "verify" not in b.stage_done:
             counts["rejected"] += 1
             continue

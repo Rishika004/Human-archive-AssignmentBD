@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import functools
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import TypeVar
@@ -38,7 +40,9 @@ def _now() -> datetime:
 class Store:
     def __init__(self, path: str):
         self.path = path
-        self.conn = sqlite3.connect(path)
+        # One connection shared by the worker threads; every method holds this lock (see _locked below).
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self._lock = threading.RLock()
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 
@@ -177,3 +181,16 @@ class Store:
         if not value:
             return False
         return self.conn.execute("SELECT 1 FROM suppression WHERE value=?", (value.lower(),)).fetchone() is not None
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def wrapper(self, *a, **kw):
+        with self._lock:
+            return fn(self, *a, **kw)
+    return wrapper
+
+
+for _name, _fn in list(vars(Store).items()):
+    if callable(_fn) and not _name.startswith("__") and not isinstance(_fn, staticmethod):
+        setattr(Store, _name, _locked(_fn))

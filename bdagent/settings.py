@@ -53,6 +53,8 @@ class Config(BaseModel):
     followup_days: list[int] = Field(default_factory=lambda: [0, 2, 3, 6, 10])
     candidate_pool: int = 200
     llm_requests_per_minute: int = 0  # 0 = no pacing; set to your free-tier RPM
+    workers: int = 8  # businesses handled at the same time
+    batch_size: int = 40  # candidates checked per round; stops once the target is met
     verify_threshold: int = 90
     prices: dict[str, float] = Field(default_factory=dict)
 

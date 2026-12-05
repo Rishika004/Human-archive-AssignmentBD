@@ -14,6 +14,7 @@ from rapidfuzz import fuzz
 from .db import new_id
 from .discover import domain_of
 from .models import Contact, Evidence, Run
+from .parallel import run_parallel
 from .profile import Profile
 from .sources.email_finder import guess_emails, has_mx, is_generic
 from .sources.mca import mca_directors
@@ -119,43 +120,47 @@ def linkedin_people(company: str, city: str, serper_key: str | None, client, sto
     return out
 
 
-def find_contacts(run: Run, profile: Profile, store, settings, client, *, offline: bool = False) -> None:
-    for b in store.businesses(run.id):
-        if "contacts" in b.stage_done or b.status == "rejected":
-            continue
-        ev = store.evidence(b.id)
-        people = [e for e in ev if e.field == "person"]
-        legal = next((e.value for e in ev if e.field == "legal_name" and value_in_quote(e.field, e.value, e.quote)
-                      and quote_supported(e.quote, store.page(e.source_url) or "")), None)
-        if legal:
-            mca = mca_directors(legal, store, client, settings.serper_api_key, offline=offline, run_id=run.id)
-            for e in mca:
-                store.add_evidence(b.id, e)
-            people += mca
-        if settings.serper_api_key or offline:
-            li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, website=b.website,
-                                 offline=offline, run_id=run.id)
-            for e in li:
-                store.add_evidence(b.id, e)
-            people += li
+def find_contacts(run: Run, profile: Profile, store, settings, client, *, offline: bool = False,
+                  workers: int = 1, only: set[str] | None = None) -> None:
+    todo = [b for b in store.businesses(run.id)
+            if "contacts" not in b.stage_done and b.status != "rejected" and (only is None or b.id in only)]
+    run_parallel(lambda b: _contacts_one(b, run, profile, store, settings, client, offline), todo, workers)
 
-        site_emails = [e.value.lower() for e in ev if e.field == "email"]
-        domain = domain_of(b.website) if b.website else None
-        store.delete_contacts(b.id)
-        for role, (name, title, sources) in zip(("primary", "backup"), pick_contacts(people, profile.decision_titles)):
-            first = norm_name(name).split()[0] if norm_name(name) else ""
-            personal = [m for m in site_emails if not is_generic(m) and first and first in m.split("@")[0]]
-            email, status = None, "none"
-            if personal:
-                email, status = personal[0], "found"
-            elif domain and (guesses := guess_emails(name, domain)) and has_mx(domain, client, store, offline=offline):
-                email, status = guesses[0], "pattern_mx"
-            elif generic := [m for m in site_emails if is_generic(m)]:
-                email, status = generic[0], "generic"
-            store.upsert_contact(Contact(
-                id=new_id(), business_id=b.id, role=role, name=name, title=title or None,
-                linkedin_url=next((s for s in sources if "linkedin.com/in/" in s), None),
-                email=email, email_status=status, phone=b.phone if role == "primary" else None,
-                confidence="single_source", sources=sources))
-        b.stage_done.append("contacts")
-        store.upsert_business(b)
+
+def _contacts_one(b, run: Run, profile: Profile, store, settings, client, offline: bool) -> None:
+    ev = store.evidence(b.id)
+    people = [e for e in ev if e.field == "person"]
+    legal = next((e.value for e in ev if e.field == "legal_name" and value_in_quote(e.field, e.value, e.quote)
+                  and quote_supported(e.quote, store.page(e.source_url) or "")), None)
+    if legal:
+        mca = mca_directors(legal, store, client, settings.serper_api_key, offline=offline, run_id=run.id)
+        for e in mca:
+            store.add_evidence(b.id, e)
+        people += mca
+    if settings.serper_api_key or offline:
+        li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, website=b.website,
+                             offline=offline, run_id=run.id)
+        for e in li:
+            store.add_evidence(b.id, e)
+        people += li
+
+    site_emails = [e.value.lower() for e in ev if e.field == "email"]
+    domain = domain_of(b.website) if b.website else None
+    store.delete_contacts(b.id)
+    for role, (name, title, sources) in zip(("primary", "backup"), pick_contacts(people, profile.decision_titles)):
+        first = norm_name(name).split()[0] if norm_name(name) else ""
+        personal = [m for m in site_emails if not is_generic(m) and first and first in m.split("@")[0]]
+        email, status = None, "none"
+        if personal:
+            email, status = personal[0], "found"
+        elif domain and (guesses := guess_emails(name, domain)) and has_mx(domain, client, store, offline=offline):
+            email, status = guesses[0], "pattern_mx"
+        elif generic := [m for m in site_emails if is_generic(m)]:
+            email, status = generic[0], "generic"
+        store.upsert_contact(Contact(
+            id=new_id(), business_id=b.id, role=role, name=name, title=title or None,
+            linkedin_url=next((s for s in sources if "linkedin.com/in/" in s), None),
+            email=email, email_status=status, phone=b.phone if role == "primary" else None,
+            confidence="single_source", sources=sources))
+    b.stage_done.append("contacts")
+    store.upsert_business(b)

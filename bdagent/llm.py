@@ -6,6 +6,7 @@ never parse free text.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import Protocol, TypeVar
 
@@ -49,7 +50,7 @@ class ClaudeLLM:
             max_tokens=16000,
             system=system,
             messages=[{"role": "user", "content": prompt}],
-            output_config={"effort": "medium"},
+            output_config={"effort": "low"},  # simple extraction and short drafts
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
         )
@@ -94,11 +95,21 @@ class GeminiLLM:
                     raise
                 self.sleep(wait)
 
+    _usage_lock = threading.Lock()
+    # Page reading and short drafts are simple tasks: low thinking answers in a few seconds instead of ~15.
+    THINKING = os.environ.get("BDAGENT_GEMINI_THINKING", "low").upper()
+
+    def _config(self, **kw):
+        from google.genai import types
+
+        return types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level=self.THINKING), **kw)
+
     def _track(self, resp) -> None:
         meta = getattr(resp, "usage_metadata", None)
         if meta:
-            self.usage["input_tokens"] += meta.prompt_token_count or 0
-            self.usage["output_tokens"] += meta.candidates_token_count or 0
+            with self._usage_lock:
+                self.usage["input_tokens"] += meta.prompt_token_count or 0
+                self.usage["output_tokens"] += meta.candidates_token_count or 0
 
     def json(self, system: str, prompt: str, schema: type[T]) -> T:
         from google.genai import types
@@ -106,7 +117,7 @@ class GeminiLLM:
         resp = self._generate(
             model=self.model,
             contents=prompt,
-            config=types.GenerateContentConfig(
+            config=self._config(
                 system_instruction=system, response_mime_type="application/json", response_schema=schema
             ),
         )
@@ -119,7 +130,7 @@ class GeminiLLM:
         from google.genai import types
 
         resp = self._generate(
-            model=self.model, contents=prompt, config=types.GenerateContentConfig(system_instruction=system)
+            model=self.model, contents=prompt, config=self._config(system_instruction=system)
         )
         self._track(resp)
         return (resp.text or "").strip()
@@ -130,17 +141,21 @@ class Throttled:
 
     def __init__(self, llm, rpm: int, *, clock=time.monotonic, sleep=time.sleep):
         self.llm, self.gap, self.clock, self.sleep = llm, 60.0 / rpm, clock, sleep
-        self.last: float | None = None
+        self.next_slot: float | None = None
+        self._lock = threading.Lock()
 
     @property
     def usage(self):
         return getattr(self.llm, "usage", {})
 
     def _wait(self) -> None:
-        now = self.clock()
-        if self.last is not None and now - self.last < self.gap:
-            self.sleep(round(self.gap - (now - self.last), 3))
-        self.last = self.clock()
+        # Each caller (from any thread) reserves the next free slot, then sleeps outside the lock.
+        with self._lock:
+            now = self.clock()
+            start = now if self.next_slot is None else max(now, self.next_slot)
+            self.next_slot = start + self.gap
+        if start > now:
+            self.sleep(round(start - now, 3))
 
     def json(self, system: str, prompt: str, schema):
         self._wait()
