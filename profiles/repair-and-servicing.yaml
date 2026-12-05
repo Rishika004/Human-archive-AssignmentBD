@@ -8,6 +8,8 @@ sub_types:
   medical-equipment repair: 0.8
   watch repair: 0.7
   shoe repair: 0.6
+  printer and office-equipment repair: 0.75
+  camera repair: 0.7
   laundry: 0.3
 queries:
   - mobile repair shop {locality}
@@ -92,6 +94,12 @@ tasks:
   shoe repair:
     - resoling and stitching shoes
     - cleaning and restoring sneakers
+  printer and office-equipment repair:
+    - replacing printer rollers and fuser units
+    - cleaning and repairing print heads
+  camera repair:
+    - cleaning camera sensors and lenses
+    - replacing shutter and flash parts
   laundry:
     - stain removal by hand
     - steam pressing garments
@@ -144,4 +152,6 @@ default_techs_per_site:
   medical-equipment repair: 5
   watch repair: 2
   shoe repair: 2
+  printer and office-equipment repair: 3
+  camera repair: 2
   laundry: 6

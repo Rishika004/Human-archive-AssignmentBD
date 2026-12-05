@@ -120,3 +120,54 @@ def test_why_naming_the_person_is_replaced():
     from bdagent.draft import checked_why
 
     assert "Vijay" not in checked_why("Vijay Garg runs a busy shop.", _b(), [_contact()])
+
+
+def test_other_repair_type_is_kept_not_rejected(store):
+    run = _business(store, "Printerwala, Hyderabad's leading printer repair and service company. " * 5)
+    b, _ = _enrich(store, run, {"facts": [], "sub_type": "other",
+                                "sub_type_quote": "Hyderabad's leading printer repair and service company"})
+    assert b.status != "rejected" and b.sub_type == "two-wheeler service"
+
+
+def test_type_prompt_separates_none_from_other(store):
+    run = _business(store, SITE)
+    _, llm = _enrich(store, run, {"facts": []})
+    from bdagent.enrich import SYSTEM
+
+    assert '"other"' in SYSTEM and '"none"' in SYSTEM
+
+
+def test_shipped_profile_has_printer_and_camera_repair():
+    from bdagent.profile import load_profile
+
+    p = load_profile("Repair and Servicing", "profiles")
+    for st in ("printer and office-equipment repair", "camera repair"):
+        assert st in p.sub_types and p.tasks.get(st) and p.default_techs_per_site.get(st)
+
+
+def _person(value, url="https://shop.in/about"):
+    from bdagent.models import Evidence
+
+    return Evidence(field="person", value=value, source_url=url, quote=value.split("|")[0])
+
+
+def test_company_names_are_not_people():
+    from bdagent.contacts import pick_contacts
+
+    picked = pick_contacts([_person("Anika international | Founder"), _person("HDU Healthcare Pvt Ltd | Director"),
+                            _person("Anuj Katiyar | Founder")], ["Founder", "Owner"])
+    assert [p[0] for p in picked] == ["Anuj Katiyar"]
+
+
+def test_one_word_name_is_not_primary_when_a_full_name_exists():
+    from bdagent.contacts import pick_contacts
+
+    picked = pick_contacts([_person("Abdul | Director"), _person("Ravi Kumar | Operations Manager")],
+                           ["Founder", "Director", "Operations Manager"])
+    assert [p[0] for p in picked] == ["Ravi Kumar", "Abdul"]
+
+
+def test_one_word_name_kept_when_it_is_all_we_have():
+    from bdagent.contacts import pick_contacts
+
+    assert [p[0] for p in pick_contacts([_person("Abdul | Director")], ["Director"])] == ["Abdul"]

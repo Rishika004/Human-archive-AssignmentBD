@@ -32,9 +32,12 @@ Rules:
   locations_page (URL of a page listing their branches).
 - If a fact is not on the pages, leave it out. An empty list is a good answer.
 - sub_type: which ONE of the business types listed in the prompt this business is, judged from the pages, with
-  sub_type_quote: an exact quote (5-30 words) from a page that shows it. If the pages show the business does none
-  of the listed kinds of work (for example a clinic, a shop that only sells, or an online service), answer "none"
-  with the quote that shows what it really does. If you cannot tell, leave both empty."""
+  sub_type_quote: an exact quote (5-30 words) from a page that shows it.
+  If it does hands-on repair or servicing work of a kind not in the list (for example printers or cameras),
+  answer "other" with a quote showing that work.
+  Answer "none" only if the pages show it does NO repair or servicing work at all (for example a clinic, a shop
+  that only sells, a manufacturer, or an online service), with the quote that shows what it really does.
+  If you cannot tell, leave both empty."""
 
 
 class Extracted(BaseModel):

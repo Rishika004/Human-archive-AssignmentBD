@@ -53,11 +53,22 @@ def _seniority(title: str, titles: list[str]) -> int:
     return len(titles)
 
 
+ORG_WORDS = {"pvt", "private", "ltd", "limited", "llp", "inc", "international", "enterprises", "enterprise",
+             "solutions", "services", "technologies", "technology", "systems", "industries", "healthcare", "group",
+             "company", "co", "corporation", "traders", "agency", "india"}
+
+
+def looks_like_org(name: str) -> bool:
+    return any(w in ORG_WORDS for w in norm_name(name).split())
+
+
 def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, str, list[str]]]:
+    """Group the people found by name and order them best first. Company names are not people; a one-word
+    name ("Abdul") is kept but never placed above someone with a full name."""
     groups: list[dict] = []
     for e in people:
         name, title = _split(e.value)
-        if not norm_name(name):
+        if not norm_name(name) or looks_like_org(name):
             continue
         for g in groups:
             if fuzz.token_sort_ratio(norm_name(name), g["key"]) >= 90:
@@ -69,7 +80,7 @@ def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, 
             g["title"] = title
         if e.source_url not in g["sources"]:
             g["sources"].append(e.source_url)
-    groups.sort(key=lambda g: (_seniority(g["title"], titles), -len(g["sources"])))
+    groups.sort(key=lambda g: (len(g["key"].split()) < 2, _seniority(g["title"], titles), -len(g["sources"])))
     return [(g["name"], g["title"], g["sources"]) for g in groups]
 
 
