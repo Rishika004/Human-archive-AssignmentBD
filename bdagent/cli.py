@@ -203,6 +203,9 @@ if __name__ == "__main__":
     app()
 
 
+BROWSER_DELAY_SECONDS = 3  # give the server a moment before opening the page
+
+
 @app.command()
 def ui(port: int = typer.Option(8501, help="Port for the local page")) -> None:
     """Open the bdagent screen in your browser (safe mode only)."""
@@ -216,7 +219,23 @@ def ui(port: int = typer.Option(8501, help="Port for the local page")) -> None:
     except ImportError:
         typer.echo('Install the UI first: pip install -e ".[ui]"')
         raise typer.Exit(1)
-    env = {**os.environ, "BDAGENT_DB": str(Path(_settings().db_path).resolve())}
+    import threading
+    import time
+    import webbrowser
+
     app_file = Path(__file__).parent / "ui" / "app.py"
+    root = app_file.parents[2]  # the page reads .env, config.yaml and profiles/ from here
+    db = Path(_settings().db_path)
+    env = {**os.environ, "BDAGENT_DB": str(db if db.is_absolute() else root / db)}
+    url = f"http://localhost:{port}"
+
+    def open_browser() -> None:
+        time.sleep(BROWSER_DELAY_SECONDS)
+        webbrowser.open(url)
+
+    typer.echo(f"Opening {url} … (Ctrl+C to stop)")
+    threading.Thread(target=open_browser, daemon=True).start()
+    # Headless: Streamlit's first run otherwise stops on an email prompt and offers to install files.
     raise typer.Exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app_file),
-                                      "--server.port", str(port)], env=env))
+                                      "--server.port", str(port), "--server.headless", "true",
+                                      "--browser.gatherUsageStats", "false"], env=env, cwd=str(root)))

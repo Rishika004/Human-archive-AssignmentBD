@@ -108,3 +108,61 @@ def test_ui_command_without_streamlit_prints_install_hint(monkeypatch):
     result = CliRunner().invoke(app, ["ui"])
     assert result.exit_code == 1
     assert 'pip install -e ".[ui]"' in result.output
+
+
+def test_ui_command_starts_headless_from_repo_root_and_opens_browser(monkeypatch, tmp_path):
+    """A first run must not stop on Streamlit's email/skills prompts, and must find .env/config/profiles
+    whatever folder the user runs it from."""
+    import subprocess
+    import webbrowser
+
+    from typer.testing import CliRunner
+
+    from bdagent.cli import app
+
+    calls = {}
+
+    def fake_call(cmd, env=None, cwd=None):
+        calls.update(cmd=cmd, env=env, cwd=cwd)
+        return 0
+
+    opened = []
+    monkeypatch.setattr(subprocess, "call", fake_call)
+    monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url))
+    monkeypatch.setattr("bdagent.cli.BROWSER_DELAY_SECONDS", 0, raising=False)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["ui", "--port", "8600"])
+    assert result.exit_code == 0, result.output
+    cmd = calls["cmd"]
+    assert cmd[cmd.index("--server.headless") + 1] == "true"
+    assert cmd[cmd.index("--browser.gatherUsageStats") + 1] == "false"
+    assert cmd[cmd.index("--server.port") + 1] == "8600"
+    assert Path(calls["cwd"]).resolve() == Path(__file__).resolve().parents[1]
+    import time
+    for _ in range(50):
+        if opened:
+            break
+        time.sleep(0.05)
+    assert opened == ["http://localhost:8600"]
+
+
+def test_ui_command_points_at_the_repo_database_from_any_folder(monkeypatch, tmp_path):
+    """Run from another folder, a relative db_path must still mean the repo's database, not a new empty one."""
+    import subprocess
+    import webbrowser
+
+    from typer.testing import CliRunner
+
+    from bdagent.cli import app
+
+    calls = {}
+    monkeypatch.setattr(subprocess, "call", lambda cmd, env=None, cwd=None: calls.update(env=env) or 0)
+    monkeypatch.setattr(webbrowser, "open", lambda *a, **k: None)
+    monkeypatch.setattr("bdagent.cli.BROWSER_DELAY_SECONDS", 0, raising=False)
+    monkeypatch.delenv("DB_PATH", raising=False)
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["ui"])
+    assert result.exit_code == 0, result.output
+    root = Path(__file__).resolve().parents[1]
+    assert Path(calls["env"]["BDAGENT_DB"]) == root / "bdagent.db"
+    assert not (tmp_path / "bdagent.db").exists()

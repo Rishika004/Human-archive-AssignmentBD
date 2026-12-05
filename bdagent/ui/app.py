@@ -122,7 +122,7 @@ with tab_results:
         else:
             table = pd.DataFrame(rows).drop(columns=["business_id"])
             table.columns = [c.capitalize() for c in table.columns]
-            st.dataframe(table, hide_index=True, use_container_width=True)
+            st.dataframe(table, hide_index=True, width="stretch")
             names = {r["business"]: r for r in rows}
             pick = st.selectbox("Show the evidence for", list(names), key="evidence_for")
             r = names[pick]
@@ -138,7 +138,7 @@ with tab_results:
             other = data.other_rows(store, run.id, status)
             with st.expander(f"{title} ({len(other)})"):
                 if other:
-                    st.dataframe(pd.DataFrame(other), hide_index=True, use_container_width=True)
+                    st.dataframe(pd.DataFrame(other), hide_index=True, width="stretch")
 
 # ---------------- Outreach ----------------
 with tab_outreach:
