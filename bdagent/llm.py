@@ -15,7 +15,7 @@ from bdagent.settings import Settings
 T = TypeVar("T", bound=BaseModel)
 
 CLAUDE_MODEL = os.environ.get("BDAGENT_CLAUDE_MODEL", "claude-opus-5-5")
-GEMINI_MODEL = os.environ.get("BDAGENT_GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("BDAGENT_GEMINI_MODEL", "gemini-3.5-flash")
 
 
 class ConfigError(Exception):
