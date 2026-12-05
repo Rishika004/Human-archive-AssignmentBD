@@ -4,6 +4,20 @@ from __future__ import annotations
 from .draft import OPT_OUT
 
 
+def set_approval(store, run_id: str, business_id: str, approved: bool, email_body: str | None = None) -> int:
+    """Approve (or un-approve) every pending step for one business; optionally replace the first email's body."""
+    group = [m for m in store.messages(run_id) if m.business_id == business_id and not m.cancelled and not m.sent_at]
+    if email_body and email_body.strip():
+        email0 = next((m for m in group if m.channel == "email" and m.step == 0), None)
+        if email0:
+            body = email_body.strip()
+            email0.body = body if body.endswith(OPT_OUT) else f"{body}\n\n{OPT_OUT}"
+    for m in group:
+        m.approved = approved
+        store.update_message(m)
+    return len(group)
+
+
 def review(run, store, auto_approve: bool, *, ask=input, echo=print) -> int:
     msgs = [m for m in store.messages(run.id) if not m.approved and not m.cancelled]
     by_biz: dict[str, list] = {}
@@ -39,8 +53,5 @@ def review(run, store, auto_approve: bool, *, ask=input, echo=print) -> int:
                 break
             if choice != "a":
                 continue
-        for m in group:
-            m.approved = True
-            store.update_message(m)
-            approved += 1
+        approved += set_approval(store, run.id, bid, True)
     return approved

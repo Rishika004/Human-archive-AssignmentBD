@@ -103,7 +103,8 @@ def run_voice_notes(run, profile, store, settings, llm, client, *, live: bool, o
             break
         primary = next((c for c in store.contacts(b.id) if c.role == "primary"), None)
         real = (primary.phone if primary and primary.phone else None) or b.phone
-        if b.id in done or not primary or primary.confidence != "verified" or not real:
+        # Safe mode only (live is refused above): a name from 1 source is allowed, since the note goes to TEST_PHONE.
+        if b.id in done or not primary or primary.confidence not in ("verified", "single_source") or not real:
             continue
         to = resolve_recipient("phone", real, settings, False)
         script = voice_script(b, primary, store.evidence(b.id), profile, settings, llm)
@@ -118,7 +119,7 @@ def run_voice_notes(run, profile, store, settings, llm, client, *, live: bool, o
         store.add_message(Message(id=new_id(), contact_id=primary.id, business_id=b.id, channel="whatsapp_voice",
                                   step=0, body=script, approved=True, sent_at=now, real_recipient=real,
                                   actual_recipient=to, external_id=msg_id))
-        store.add_event(Event(business_id=b.id, type="voice_note", payload={"to": to, "file": str(ogg)}, at=now))
+        store.add_event(Event(business_id=b.id, type="voice_note", payload={"to": to, "file": str(ogg), "sources": len(primary.sources)}, at=now))
         echo(f"Voice note for {b.name} sent to {to}: {script}")
         sent += 1
     return sent

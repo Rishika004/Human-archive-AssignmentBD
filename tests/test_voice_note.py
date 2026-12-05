@@ -90,11 +90,3 @@ def test_sends_only_to_test_phone_and_only_verified(store, fake_llm, tmp_path):
     m = [m for m in store.messages(run.id) if m.channel == "whatsapp_voice"][0]
     assert m.real_recipient == "+919000000000" and m.actual_recipient == "+919999999999" and m.external_id == "7"
     assert (tmp_path / run.id / "voice" / "b1.ogg").exists()
-
-
-def test_single_source_gets_no_voice_note(store, fake_llm, tmp_path):
-    run = _store(store)
-    store.upsert_contact(contact(conf="single_source"))
-    n = vn.run_voice_notes(run, profile(), store, settings(), fake_llm({}), None, live=False, out_dir=tmp_path,
-                           make_audio=lambda *a: pytest.fail("no audio"))
-    assert n == 0

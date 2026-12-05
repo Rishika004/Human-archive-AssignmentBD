@@ -80,7 +80,8 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
                  offline: bool = False, yes: bool = False, send: bool = False, live: bool = False,
                  voice_note: bool = False, handoff: str | None = None, auto_approve: bool = False,
                  llm=None, search=None, client: httpx.Client | None = None, store: Store | None = None,
-                 profiles_dir: str = "profiles", out_dir: str = "output", echo=print) -> Run | None:
+                 profiles_dir: str = "profiles", out_dir: str = "output", echo=print,
+                 on_stage=None) -> Run | None:
     store = store or Store(settings.db_path)
     if resume:
         run = store.get_run(resume)
@@ -122,15 +123,28 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
     own_client = client is None
     client = client or httpx.Client(follow_redirects=True)
 
+    notify = on_stage or (lambda name, status, info: None)  # progress for the UI
+    announced: set[str] = set()
+
     def stage(name: str, fn):
         t0 = time.monotonic()
+        if name not in announced:  # enrich/contacts/verify run once per batch; report them once
+            announced.add(name)
+            notify(name, "start", {})
         try:
-            return fn()
+            out = fn()
         except RECOVERABLE as exc:
+            notify(name, "error", {"message": str(exc) or type(exc).__name__})
             raise StageError(name, str(exc) or type(exc).__name__, _failing_business(store, run.id, name),
                              _url_of(exc), retry) from exc
         finally:
             store.bump_counter(run.id, f"seconds_{name}", round(time.monotonic() - t0, 2))
+        notify(name, "progress", {"seconds": round(time.monotonic() - t0, 2)})
+        return out
+
+    def finish(name: str) -> None:
+        if name in announced:
+            notify(name, "done", {"seconds": float(store.get_run(run.id).counters.get(f"seconds_{name}", 0.0))})
 
     try:
         per_city = max(config.candidate_pool // max(len(cities), 1), 1)
@@ -150,15 +164,19 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
                                                     workers=w, only=ids))
             stage("verify", lambda: verify(run, store, settings, client, threshold=config.verify_threshold,
                                            offline=offline, profile=profile, only=ids))
+        for name in ("discover", "enrich", "contacts", "verify"):
+            finish(name)
         bs = store.businesses(run.id)
         counts = {s: sum(b.status == s for b in bs) for s in ("verified", "needs_review", "rejected", "candidate")}
         echo(f"Checked: {counts['verified']} verified, {counts['needs_review']} need review, "
              f"{counts['rejected']} rejected" + (f", {counts['candidate']} not checked (target reached)."
                                                  if counts["candidate"] else "."))
         top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
+        finish("rank")
         echo(f"Ranked {len(top)} businesses.")
         write_csv(run, store, Path(out_dir))  # the list is safe on disk before any drafting
-        _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, send=send, live=live,
+        _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, finish=finish, send=send,
+                    live=live,
                     voice_note=voice_note, handoff=handoff, auto_approve=auto_approve, offline=offline,
                     out_dir=out_dir)
         csv_path = write_csv(run, store, Path(out_dir))
@@ -185,6 +203,7 @@ def _after_rank(run, profile, store, settings, config, llm, client, stage, echo,
     try:
         stage("draft", lambda: draft_all(run, profile, store, settings, llm, voice_note=opts["voice_note"],
                                          workers=max(config.workers, 1)))
+        opts["finish"]("draft")
     except StageError as exc:
         if not (opts["offline"] and isinstance(exc.__cause__, OfflineMiss)):
             raise
