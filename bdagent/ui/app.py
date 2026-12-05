@@ -199,7 +199,10 @@ with tab_stats:
         m[1].metric("Ranked rows", s["top50"])
         m[2].metric("Verified", s["verified"])
         m[3].metric("Rejected", s["rejected"])
-        m[4].metric("Est. cost", f"${s['cost_usd']}")
+        m[4].metric("Cost at paid rates", f"${s['cost_usd']}",
+                    help="Calls and tokens this run used × list prices in bdagent/stats.py. Not read from any bill.")
+        st.caption("Cost is what this run would cost on paid plans. On free tiers (Gemini free key, Serper sign-up "
+                   "searches, Google Maps monthly free calls) the actual charge is usually $0.")
         secs = {k.removeprefix("seconds_"): v for k, v in run.counters.items() if k.startswith("seconds_")}
         if secs:
             st.markdown("**Seconds per stage**")

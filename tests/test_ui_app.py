@@ -166,3 +166,12 @@ def test_ui_command_points_at_the_repo_database_from_any_folder(monkeypatch, tmp
     root = Path(__file__).resolve().parents[1]
     assert Path(calls["env"]["BDAGENT_DB"]) == root / "bdagent.db"
     assert not (tmp_path / "bdagent.db").exists()
+
+
+def test_stats_cost_is_labelled_as_paid_rates_not_a_bill(db):
+    _seed(Store(str(db)))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    labels = [m.label for m in at.metric]
+    assert "Cost at paid rates" in labels and "Est. cost" not in labels
+    assert "free tier" in _texts(at).lower()

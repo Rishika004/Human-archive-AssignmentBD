@@ -166,6 +166,9 @@ def stats(
     for k, v in st.items():
         t.add_row(k, "-" if v is None else str(v))
     console.print(t)
+    console.print("cost_usd = calls and tokens this run used × paid rates (prices in bdagent/stats.py), not a bill. "
+                  "On free tiers (Gemini free key, Serper sign-up searches, Google Maps monthly free calls) the "
+                  "actual charge is usually $0.")
 
 
 @app.command()

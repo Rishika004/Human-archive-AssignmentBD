@@ -60,3 +60,13 @@ def test_run_pool_option_overrides_candidate_pool(tmp_path, monkeypatch):
     r = CliRunner().invoke(app, ["run", "--industry", "x", "--city", "Hyderabad", "--pool", "60"])
     assert r.exit_code == 0, r.output
     assert seen["pool"] == 60
+
+
+def test_stats_says_cost_is_at_paid_rates(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    from bdagent.db import Store
+
+    Store("bdagent.db").create_run("Repair", "Hyderabad")
+    r = CliRunner().invoke(app, ["stats"])
+    assert r.exit_code == 0, r.output
+    assert "paid rates" in r.output and "free tier" in r.output.lower()

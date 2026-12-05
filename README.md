@@ -128,7 +128,7 @@ bdagent run --industry "Repair and Servicing" --city "Hyderabad" --offline --cac
 ## Numbers for the write-up
 
 ```bash
-bdagent stats                 # run time, API calls, estimated cost, counts
+bdagent stats                 # run time, API calls, cost at paid rates (free tiers: usually $0), counts
 bdagent stats --pull-checks   # also reads "Checked by you" / "Edited by hand" from the Sheet:
                               # right first time / fixed / removed
 ```
