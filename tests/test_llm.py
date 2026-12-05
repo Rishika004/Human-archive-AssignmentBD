@@ -84,3 +84,38 @@ def test_throttled_llm_spaces_live_calls():
     for _ in range(3):
         assert t.text("s", "p") == "ok"
     assert waits == [5.0, 5.0]
+
+
+def test_gemini_stops_at_once_on_daily_free_limit():
+    import pytest
+    from google.genai import errors
+
+    from bdagent.llm import DailyLimitReached
+
+    daily = errors.ClientError(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message":
+        "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, "
+        "limit: 20, model: gemini-3.6-flash", "details": [{"violations": [
+            {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}})
+    llm = _gemini([daily])
+    slept = []
+    llm.sleep = slept.append
+    with pytest.raises(DailyLimitReached) as ei:
+        llm.text("s", "p")
+    assert slept == [] and llm.client.models.calls == 1
+    assert "BDAGENT_GEMINI_MODEL" in str(ei.value) and "20" in str(ei.value)
+
+
+def test_daily_limit_is_a_resumable_stage_error():
+    from bdagent.llm import DailyLimitReached
+    from bdagent.pipeline import RECOVERABLE
+
+    assert issubclass(DailyLimitReached, RECOVERABLE)
+
+
+def test_default_gemini_model_is_flash_lite(monkeypatch):
+    from bdagent.llm import default_gemini_model
+
+    monkeypatch.delenv("BDAGENT_GEMINI_MODEL", raising=False)
+    assert default_gemini_model() == "gemini-3.5-flash-lite"
+    monkeypatch.setenv("BDAGENT_GEMINI_MODEL", "gemini-3.5-flash")
+    assert default_gemini_model() == "gemini-3.5-flash"

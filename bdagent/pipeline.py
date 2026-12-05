@@ -13,7 +13,7 @@ from .db import Store
 from .discover import discover
 from .draft import draft_all
 from .enrich import enrich
-from .llm import ConfigError, LLMRefused, get_llm
+from .llm import ConfigError, DailyLimitReached, LLMRefused, get_llm
 from .models import Run
 from .profile import generate_profile, load_profile, save_profile, summarise_profile
 from .rank import rank
@@ -22,7 +22,8 @@ from .sheet import publish_sheet, write_csv
 from .sources.places import QuotaError, text_search
 from .verify import verify
 
-RECOVERABLE: tuple[type[BaseException], ...] = (QuotaError, httpx.HTTPError, LLMRefused, ConfigError, OfflineMiss)
+RECOVERABLE: tuple[type[BaseException], ...] = (QuotaError, httpx.HTTPError, LLMRefused, ConfigError, OfflineMiss,
+                                                DailyLimitReached)
 import pydantic
 
 RECOVERABLE += (pydantic.ValidationError,)

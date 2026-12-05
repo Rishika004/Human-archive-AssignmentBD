@@ -162,7 +162,7 @@ The agent runs on free API tiers, but they limit how big one run can be. Measure
 
 | | Free tier | Billed tier |
 |---|---|---|
-| LLM (Gemini) | Requests per minute and per day are capped per project, and the limits change. See [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). Busy hours can return "503 high demand"; the agent retries, then stops with a resume command. | Much higher limits; a 50-row run finishes in one go |
+| LLM (Gemini) | Capped per project **and per model**, and the limits change; see [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). Measured on a new key (Dec 2026): `gemini-3.5-flash` allowed only **20 requests a day**, which is why the default is `gemini-3.5-flash-lite`, which has its own, larger allowance. When a daily limit is hit the agent stops at once and names another model to try; busy-hour "503 high demand" errors are retried. | Much higher limits; a 50-row run finishes in one go |
 | Serper | 2,500 searches in total | Pay as you go |
 | Google Places | Monthly free credit | Same credit, then pay as you go |
 

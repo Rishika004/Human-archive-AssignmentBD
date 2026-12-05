@@ -6,6 +6,7 @@ never parse free text.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from typing import Protocol, TypeVar
@@ -17,7 +18,12 @@ from bdagent.settings import Settings
 T = TypeVar("T", bound=BaseModel)
 
 CLAUDE_MODEL = os.environ.get("BDAGENT_CLAUDE_MODEL", "claude-opus-5-5")
-GEMINI_MODEL = os.environ.get("BDAGENT_GEMINI_MODEL", "gemini-3.5-flash")
+def default_gemini_model() -> str:
+    # Flash-lite: the regular flash model allows only 20 free requests a day; lite has its own, larger allowance.
+    return os.environ.get("BDAGENT_GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+
+GEMINI_MODEL = default_gemini_model()
 
 
 class ConfigError(Exception):
@@ -26,6 +32,10 @@ class ConfigError(Exception):
 
 class LLMRefused(Exception):
     pass
+
+
+class DailyLimitReached(Exception):
+    """The provider's daily quota is used up: retrying today cannot help, so stop at once."""
 
 
 class LLM(Protocol):
@@ -91,6 +101,15 @@ class GeminiLLM:
             try:
                 return self.client.models.generate_content(**kw)
             except errors.APIError as exc:
+                text = str(exc)
+                if getattr(exc, "code", None) == 429 and "PerDay" in text:
+                    limit = re.search(r"limit: (\d+)", text)
+                    other = "gemini-3.5-flash" if "lite" in self.model else "gemini-3.5-flash-lite"
+                    raise DailyLimitReached(
+                        f"Daily free limit reached for {self.model}"
+                        + (f" ({limit.group(1)} requests a day)" if limit else "")
+                        + ". It resets at midnight Pacific time. Try another model with "
+                        f"BDAGENT_GEMINI_MODEL (e.g. {other}) or a billed key, then resume.") from exc
                 if wait is None or getattr(exc, "code", None) not in self.RETRY_CODES:
                     raise
                 self.sleep(wait)
