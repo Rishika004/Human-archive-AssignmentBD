@@ -47,18 +47,21 @@ def _primary(contacts: list[Contact]) -> Contact | None:
 
 
 def first_channel(b: Business, contacts: list[Contact], voice_note: bool) -> str:
+    """Which way to reach out first, with the address or number to use, e.g. "Email (r@fixit.in)"."""
     p = _primary(contacts)
-    if p and p.email_status in ("found", "pattern_mx"):
-        ch = "Email"
+    phone = (p and p.phone) or b.phone
+    if p and p.email and p.email_status in ("found", "pattern_mx"):
+        guessed = ", guessed from the company's email pattern" if p.email_status == "pattern_mx" else ""
+        ch = f"Email ({p.email}{guessed})"
     elif p and p.linkedin_url:
-        ch = "LinkedIn"
-    elif voice_note and (b.phone or (p and p.phone)):
-        ch = "WhatsApp"
+        ch = f"LinkedIn ({p.linkedin_url})"
+    elif voice_note and phone:
+        ch = f"WhatsApp ({phone})"
     else:
-        ch = "Phone"
+        ch = f"Phone ({phone or 'no number found'})"
     place = f"{b.locality or ''} {b.address or ''}".lower()
     if b.priority == "Low" and any(h in place for h in HUBS):
-        ch += " (or walk-in)"
+        ch += " or walk-in"
     return ch
 
 
