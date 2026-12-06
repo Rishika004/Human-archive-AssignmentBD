@@ -38,13 +38,13 @@ class FakeLinkedIn:
         return f"chat{len(self.dms)}"
 
 
-def _setup(store, n=1, email="ravi@fixit.in"):
+def _setup(store, n=1, email="ravi@fixit.in", email_status="found"):
     run = store.create_run("Repair", "Hyderabad")
     for i in range(n):
         bid = f"b{i}"
         store.upsert_business(Business(id=bid, run_id=run.id, name=f"Biz{i}", city="Hyderabad", rank=i + 1))
         store.upsert_contact(Contact(id=f"c{i}", business_id=bid, role="primary", name="Ravi Kumar", email=email,
-                                     email_status="found", linkedin_url=f"https://in.linkedin.com/in/r{i}"))
+                                     email_status=email_status, linkedin_url=f"https://in.linkedin.com/in/r{i}"))
         store.add_message(Message(id=f"e{i}", contact_id=f"c{i}", business_id=bid, channel="email", step=0,
                                   subject="Hi", body="Hello", approved=True))
         store.add_message(Message(id=f"l{i}", contact_id=f"c{i}", business_id=bid, channel="linkedin_invite",
@@ -149,3 +149,17 @@ def test_unipile_dm_and_reply_check():
         assert req.headers["content-type"].startswith("multipart/form-data") and b"ACoXYZ" in req.content
         assert u.has_reply("ch1", NOW) is True
         assert u.has_reply("ch1", NOW + timedelta(days=2)) is False
+
+
+
+def test_guessed_email_is_not_logged_as_the_recipient(store, settings_with_tests):
+    run = _setup(store, email_status="pattern_mx")  # saved by an older version of the agent
+    _go(store, run, settings_with_tests)
+    m = next(m for m in store.messages(run.id) if m.id == "e0")
+    assert m.real_recipient == "(no address found)"
+
+
+def test_guessed_email_is_never_sent_to_live(store, settings_with_tests):
+    run = _setup(store, email_status="pattern_mx")
+    _, em, _ = _go(store, run, settings_with_tests, live=True)
+    assert em.sent == [] and any(e.type == "no_address" for e in store.events("b0"))

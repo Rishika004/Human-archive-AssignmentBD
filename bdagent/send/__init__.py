@@ -75,7 +75,10 @@ def send_due(run, store, settings, config, *, live: bool, now: datetime | None =
             continue
         contact = next((c for c in store.contacts(m.business_id) if c.id == m.contact_id), None)
         kind = "email" if m.channel == "email" else "linkedin"
-        real = (contact.email if kind == "email" else contact.linkedin_url) if contact else None
+        if kind == "email":  # only an address printed on the business's own site; never a guessed one
+            real = contact.email if contact and contact.email_status in ("found", "generic") else None
+        else:
+            real = contact.linkedin_url if contact else None
         if real and store.is_suppressed(real):
             m.cancelled = True
             store.update_message(m)

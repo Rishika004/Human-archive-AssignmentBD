@@ -47,18 +47,25 @@ def _primary(contacts: list[Contact]) -> Contact | None:
 
 
 def first_channel(b: Business, contacts: list[Contact], voice_note: bool) -> str:
-    """Which way to reach out first, with the address or number to use, e.g. "Email (r@fixit.in)"."""
+    """Which way to reach out first, with the address or number to use and where it came from.
+
+    Only details that were fetched are shown: an email printed on their website, a LinkedIn profile, the number on
+    their Google Maps listing. A guessed email (older runs saved some as "pattern_mx") is never shown.
+    """
     p = _primary(contacts)
-    phone = (p and p.phone) or b.phone
-    if p and p.email and p.email_status in ("found", "pattern_mx"):
-        guessed = ", guessed from the company's email pattern" if p.email_status == "pattern_mx" else ""
-        ch = f"Email ({p.email}{guessed})"
+    phone = (p and p.phone) or b.phone  # the contact's number is copied from the Google Maps listing
+    if p and p.email and p.email_status == "found":
+        ch = f"Email ({p.email}, from their website)"
     elif p and p.linkedin_url:
         ch = f"LinkedIn ({p.linkedin_url})"
     elif voice_note and phone:
-        ch = f"WhatsApp ({phone})"
+        ch = f"WhatsApp ({phone}, from Google Maps)"
+    elif phone:
+        ch = f"Phone ({phone}, from Google Maps)"
+    elif p and p.email and p.email_status == "generic":
+        ch = f"Email ({p.email}, general inbox on their website)"
     else:
-        ch = f"Phone ({phone or 'no number found'})"
+        return "None found on their website or Google Maps"
     place = f"{b.locality or ''} {b.address or ''}".lower()
     if b.priority == "Low" and any(h in place for h in HUBS):
         ch += " or walk-in"

@@ -31,7 +31,7 @@ def score(b: Business, contacts: list[Contact], profile: Profile) -> tuple[float
         else:
             fast_yes = 0.3
             penalty -= 0.05
-        if p.email_status in ("found", "pattern_mx"):
+        if p.email_status == "found":
             contactability = 1.0
         elif p.linkedin_url:
             contactability = 0.7

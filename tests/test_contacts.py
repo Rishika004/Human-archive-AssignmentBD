@@ -72,6 +72,7 @@ def _setup(store, run, website="https://nomx.in/"):
     store.upsert_business(b)
     store.add_evidence("b1", Evidence(field="person", value="Ravi Kumar | Owner", source_url=website, quote="Ravi Kumar, Owner"))
     store.add_evidence("b1", Evidence(field="email", value="info@nomx.in", source_url=website, quote="info@nomx.in"))
+    store.cache_page(website, "Ravi Kumar, Owner. Write to info@nomx.in")
     return b
 
 
@@ -89,7 +90,7 @@ def test_no_mx_falls_back_to_generic_and_no_serper_key_skips_linkedin(store):
 
 
 @respx.mock
-def test_mx_present_uses_pattern(store):
+def test_never_guesses_an_email_even_when_the_domain_takes_mail(store):
     run = store.create_run("r", "Hyderabad")
     _setup(store, run, website="https://fixit.in/")
     respx.get("https://dns.google/resolve").mock(
@@ -97,7 +98,27 @@ def test_mx_present_uses_pattern(store):
     with httpx.Client() as c:
         find_contacts(run, profile(), store, Settings(_env_file=None), c)
     c0 = store.contacts("b1")[0]
-    assert c0.email == "ravi@fixit.in" and c0.email_status == "pattern_mx"
+    assert c0.email == "info@nomx.in" and c0.email_status == "generic"  # from the site, not ravi@fixit.in
+
+
+@respx.mock
+def test_uses_a_personal_email_only_when_it_is_on_the_saved_page(store):
+    run = store.create_run("r", "Hyderabad")
+    _setup(store, run)
+    store.add_evidence("b1", Evidence(field="email", value="ravi@nomx.in", source_url="https://nomx.in/",
+                                      quote="Contact Ravi: ravi@nomx.in"))  # quote is not on the page
+    respx.get("https://dns.google/resolve").mock(return_value=httpx.Response(200, json={"Status": 0}))
+    with httpx.Client() as c:
+        find_contacts(run, profile(), store, Settings(_env_file=None), c)
+    assert store.contacts("b1")[0].email == "info@nomx.in"
+    store.cache_page("https://nomx.in/", "Ravi Kumar, Owner. Write to info@nomx.in. Contact Ravi: ravi@nomx.in")
+    b = store.business("b1")
+    b.stage_done.remove("contacts")
+    store.upsert_business(b)
+    with httpx.Client() as c:
+        find_contacts(run, profile(), store, Settings(_env_file=None), c, only={"b1"})
+    c0 = store.contacts("b1")[0]
+    assert c0.email == "ravi@nomx.in" and c0.email_status == "found"
 
 
 @respx.mock

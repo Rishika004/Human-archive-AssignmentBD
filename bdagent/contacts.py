@@ -16,7 +16,7 @@ from .discover import domain_of
 from .models import Contact, Evidence, Run
 from .parallel import run_parallel
 from .profile import Profile
-from .sources.email_finder import guess_emails, has_mx, is_generic
+from .sources.email_finder import is_generic
 from .sources.mca import mca_directors
 from .sources.search import cached_serper
 from .verify import normalise_text, quote_supported, value_in_quote
@@ -155,8 +155,9 @@ def _contacts_one(b, run: Run, profile: Profile, store, settings, client, offlin
             store.add_evidence(b.id, e)
         people += li
 
-    site_emails = [e.value.lower() for e in ev if e.field == "email"]
-    domain = domain_of(b.website) if b.website else None
+    # Only addresses printed on the business's own pages count: the quote must be on the saved page. Never guessed.
+    site_emails = [e.value.lower() for e in ev if e.field == "email" and value_in_quote(e.field, e.value, e.quote)
+                   and quote_supported(e.quote, store.page(e.source_url) or "")]
     store.delete_contacts(b.id)
     for role, (name, title, sources) in zip(("primary", "backup"), pick_contacts(people, profile.decision_titles)):
         first = norm_name(name).split()[0] if norm_name(name) else ""
@@ -164,8 +165,6 @@ def _contacts_one(b, run: Run, profile: Profile, store, settings, client, offlin
         email, status = None, "none"
         if personal:
             email, status = personal[0], "found"
-        elif domain and (guesses := guess_emails(name, domain)) and has_mx(domain, client, store, offline=offline):
-            email, status = guesses[0], "pattern_mx"
         elif generic := [m for m in site_emails if is_generic(m)]:
             email, status = generic[0], "generic"
         store.upsert_contact(Contact(

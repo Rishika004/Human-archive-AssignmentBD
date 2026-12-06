@@ -25,25 +25,31 @@ DRAFT = {"email_subject": "Paid filming at Fixit", "email_body": "Hi Ravi,\nSee 
          "linkedin_dm": "Hi Ravi", "whatsapp_text": "Namaste"}
 
 
-def test_first_channel_names_the_channel_and_the_detail_to_use():
-    assert first_channel(biz(), [contact(email="r@fixit.in", email_status="found")], False) == "Email (r@fixit.in)"
-    assert (first_channel(biz(), [contact(email="r@fixit.in", email_status="pattern_mx")], False)
-            == "Email (r@fixit.in, guessed from the company's email pattern)")
+def test_first_channel_names_the_channel_and_where_the_detail_came_from():
+    assert (first_channel(biz(), [contact(email="r@fixit.in", email_status="found")], False)
+            == "Email (r@fixit.in, from their website)")
     assert (first_channel(biz(), [contact(linkedin_url="https://in.linkedin.com/in/r")], False)
             == "LinkedIn (https://in.linkedin.com/in/r)")
-    assert first_channel(biz(phone="+91900"), [contact()], True) == "WhatsApp (+91900)"
-    assert first_channel(biz(phone="+91900"), [contact()], False) == "Phone (+91900)"
+    assert first_channel(biz(phone="+91900"), [contact(phone="+91900")], True) == "WhatsApp (+91900, from Google Maps)"
+    assert first_channel(biz(phone="+91900"), [contact(phone="+91900")], False) == "Phone (+91900, from Google Maps)"
 
 
-def test_first_channel_prefers_the_persons_number_and_says_when_none_is_found():
-    assert first_channel(biz(phone="+91900"), [contact(phone="+91811")], False) == "Phone (+91811)"
-    assert first_channel(biz(), [contact()], False) == "Phone (no number found)"
-    assert first_channel(biz(), [], False) == "Phone (no number found)"
+def test_first_channel_never_shows_a_guessed_email():
+    guessed = contact(email="r@fixit.in", email_status="pattern_mx")  # saved by an older version of the agent
+    assert first_channel(biz(phone="+91900"), [guessed], False) == "Phone (+91900, from Google Maps)"
+    assert "r@fixit.in" not in first_channel(biz(), [guessed], False)
+
+
+def test_first_channel_falls_back_to_the_general_inbox_then_says_nothing_was_found():
+    generic = contact(email="info@fixit.in", email_status="generic")
+    assert first_channel(biz(), [generic], False) == "Email (info@fixit.in, general inbox on their website)"
+    assert first_channel(biz(), [contact()], False) == "None found on their website or Google Maps"
+    assert first_channel(biz(), [], False) == "None found on their website or Google Maps"
 
 
 def test_first_channel_adds_walk_in_for_low_priority_market_shops():
     hub = biz(priority="Low", phone="+91900", address="Shop 4, Nehru Place, New Delhi")
-    assert first_channel(hub, [contact()], False) == "Phone (+91900) or walk-in"
+    assert first_channel(hub, [contact()], False) == "Phone (+91900, from Google Maps) or walk-in"
 
 
 def test_draft_for_trims_note_strips_links_adds_opt_out(fake_llm):
@@ -73,7 +79,7 @@ def test_draft_all_creates_five_messages_per_business_with_contact(store, fake_l
     msgs = store.messages(run.id)
     assert sorted((m.channel, m.step) for m in msgs) == [
         ("email", 0), ("email", 3), ("email", 10), ("linkedin_dm", 6), ("linkedin_invite", 0)]
-    assert store.business("a").first_channel == "Email (r@fixit.in)"
+    assert store.business("a").first_channel == "Email (r@fixit.in, from their website)"
     draft_all(run, profile(), store, Settings(_env_file=None), fake_llm({"Drafts": DRAFT}))
     assert len(store.messages(run.id)) == 5  # idempotent
 
