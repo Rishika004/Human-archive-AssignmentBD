@@ -62,13 +62,39 @@ def looks_like_org(name: str) -> bool:
     return any(w in ORG_WORDS for w in norm_name(name).split())
 
 
+# Titles that are not decision-makers, unless the title also says they lead ("Chief Executive Officer").
+JUNIOR_WORDS = {"deputy", "assistant", "associate", "executive", "engineer", "technician", "specialist", "intern",
+                "trainee", "sales", "support", "staff", "analyst", "coordinator", "representative", "consultant",
+                "developer", "designer", "accountant", "receptionist", "operator", "agent", "advisor"}
+LEAD_WORDS = {"chief", "head", "founder", "cofounder", "owner", "proprietor", "director", "partner", "president",
+              "ceo", "md", "chairman", "principal"}
+
+
+def is_junior(title: str) -> bool:
+    words = set(re.split(r"[^a-z]+", title.lower().replace("co-founder", "cofounder")))
+    return bool(words & JUNIOR_WORDS) and not words & LEAD_WORDS
+
+
+# Stock names that ship with website themes and UI kits; a "team" of these is template filler, not real people.
+PLACEHOLDER_NAMES = {
+    "john doe", "jane doe", "john smith", "jane smith", "daniel carter", "emily carter", "michael turner",
+    "emma wilson", "sarah johnson", "david smith", "michael brown", "jessica brown", "robert fox", "jenny wilson",
+    "esther howard", "cameron williamson", "brooklyn simmons", "leslie alexander", "jacob jones", "kristin watson",
+    "savannah nguyen", "ralph edwards", "courtney henry", "theresa webb", "darlene robertson", "albert flores",
+    "marvin mckinney", "guy hawkins", "floyd miles", "devon lane", "bessie cooper", "eleanor pena", "wade warren",
+    "dianne russell", "kathryn murphy", "arlene mccoy", "jerome bell", "annette black", "ronald richards",
+    "darrell steward", "cody fisher", "jane cooper",
+}
+
+
 def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, str, list[str]]]:
     """Group the people found by name and order them best first. Company names are not people; a one-word
-    name ("Abdul") is kept but never placed above someone with a full name."""
+    name ("Abdul") is kept but never placed above someone with a full name. Junior titles ("Deputy Manager")
+    and website-template filler names ("Daniel Carter") are dropped."""
     groups: list[dict] = []
     for e in people:
         name, title = _split(e.value)
-        if not norm_name(name) or looks_like_org(name):
+        if not norm_name(name) or looks_like_org(name) or is_junior(title) or norm_name(name) in PLACEHOLDER_NAMES:
             continue
         for g in groups:
             if fuzz.token_sort_ratio(norm_name(name), g["key"]) >= 90:

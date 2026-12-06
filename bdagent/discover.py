@@ -98,14 +98,22 @@ def dedupe(places: list[dict]) -> list[list[dict]]:
     return list(groups.values())
 
 
+# Words in type names that say nothing about which type it is ("Digital Camera Service" is not a two-wheeler shop).
+GENERIC_TYPE_WORDS = {"repair", "repairs", "service", "services", "servicing", "centre", "center", "shop", "store",
+                      "equipment", "office", "and"}
+
+
 def _sub_type(text: str, profile: Profile) -> str | None:
-    best, best_score = None, 0.0
+    """The type whose distinctive words appear most often in `text`; ties go to the earlier type."""
+    t = text.lower()
+    best, best_score = None, 0
     for st in profile.sub_types:
-        words = [w for w in re.split(r"[\s/-]+", st.lower()) if len(w) > 3]
-        score = sum(1 for w in words if w[:5] in text.lower()) / max(1, len(words))
+        words = [w for w in re.split(r"[\s/-]+", st.lower()) if len(w) > 3 and w not in GENERIC_TYPE_WORDS]
+        score = sum(1 for w in words if w[:5] in t)
+        score += sum(1 for w in profile.type_words.get(st, []) if re.search(r"\b" + re.escape(w.lower()), t))
         if score > best_score:
             best, best_score = st, score
-    return best if best_score > 0 else None
+    return best
 
 
 def type_of(name: str, types: list[str], query: str, profile: Profile) -> str | None:

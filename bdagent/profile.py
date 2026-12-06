@@ -24,6 +24,7 @@ class Profile(BaseModel):
     voice_language: dict[str, str] = Field(default_factory=dict)
     weights: dict[str, float] = Field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     default_techs_per_site: dict[str, int] = Field(default_factory=dict)
+    type_words: dict[str, list[str]] = Field(default_factory=dict)  # extra words that identify a type, e.g. bike
 
     @field_validator("weights", mode="before")
     @classmethod

@@ -155,3 +155,15 @@ default_techs_per_site:
   printer and office-equipment repair: 3
   camera repair: 2
   laundry: 6
+# Words that identify a type in a shop's name or Google categories ("Raju Bike Point" -> two-wheeler service).
+type_words:
+  mobile and laptop repair: [phone, iphone, smartphone, cell, computer, macbook, notebook, tablet]
+  refurbisher: [refurbished, second hand, pre-owned, used phones]
+  appliance service centre: [fridge, refrigerator, washing machine, air condition, microwave, ac repair, ac service]
+  two-wheeler service: [bike, scooter, motorcycle, motorbike, two wheeler, 2 wheeler, honda, hero, bajaj, yamaha]
+  medical-equipment repair: [surgical, hospital, biomedical, diagnostic, x-ray, ultrasound]
+  watch repair: [watches, clock]
+  shoe repair: [shoes, footwear, cobbler, sneaker]
+  printer and office-equipment repair: [cartridge, toner, xerox, photocopier, copier]
+  camera repair: [dslr, lens, photography]
+  laundry: [dry clean, dryclean, washing]

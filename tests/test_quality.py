@@ -76,10 +76,9 @@ def test_not_this_industry_needs_a_real_quote(store):
 
 
 def test_discover_types_by_name_before_search_phrase():
-    from bdagent.discover import _sub_type, type_of
+    from bdagent.discover import type_of
 
     p = profile()
-    assert _sub_type("bike service centre Ameerpet Sharma Laptop Clinic", p) != "mobile and laptop repair"  # old way
     assert type_of("Sharma Laptop Clinic", [], "bike service centre Ameerpet", p) == "mobile and laptop repair"
     assert type_of("Sharma Enterprises", [], "two wheeler service Ameerpet", p) == "two-wheeler service"  # fallback
 
@@ -171,3 +170,50 @@ def test_one_word_name_kept_when_it_is_all_we_have():
     from bdagent.contacts import pick_contacts
 
     assert [p[0] for p in pick_contacts([_person("Abdul | Director")], ["Director"])] == ["Abdul"]
+
+
+
+# ---------------- 50-row run fixes ----------------
+
+def _typed_profile(**extra):
+    p = profile()
+    return p.model_copy(update={"sub_types": {**p.sub_types, "camera repair": 0.7}, **extra})
+
+
+def test_generic_words_like_service_do_not_decide_the_type():
+    from bdagent.discover import type_of
+
+    p = _typed_profile()
+    assert type_of("Sri Durga Digital Camera Service", [], "camera repair Ameerpet", p) == "camera repair"
+    assert type_of("Sri Durga Digital Camera Service", [], "mobile repair shop Ameerpet", p) == "camera repair"
+    assert type_of("DIGI HOUSE", [], "mobile phone service centre Ameerpet", p) == "mobile and laptop repair"
+
+
+def test_profile_type_words_identify_a_type():
+    from bdagent.discover import type_of
+
+    p = _typed_profile(type_words={"two-wheeler service": ["bike", "scooter", "motorcycle"]})
+    assert type_of("Raju Bike Point", [], "mobile repair shop Ameerpet", p) == "two-wheeler service"
+
+
+def test_junior_titles_are_not_taken_as_the_decision_maker():
+    from bdagent.contacts import pick_contacts
+    from bdagent.models import Evidence
+
+    def person(v):
+        return Evidence(field="person", value=v, source_url="https://in.linkedin.com/in/x", quote=v)
+    titles = ["Founder", "Owner", "Proprietor", "Director"]
+    assert pick_contacts([person("Yaswanth T | Deputy Manager")], titles) == []
+    picked = pick_contacts([person("Sunil Rao | Senior Engineer"), person("Ravi Kumar | Owner")], titles)
+    assert [n for n, _, _ in picked] == ["Ravi Kumar"]
+    assert [n for n, _, _ in pick_contacts([person("Vijay Garg | Chief Executive Officer")], titles)] == ["Vijay Garg"]
+    assert [n for n, _, _ in pick_contacts([person("Imran Khan | ")], titles)] == ["Imran Khan"]  # unknown title kept
+
+
+def test_website_template_placeholder_names_are_not_people():
+    from bdagent.contacts import pick_contacts
+    from bdagent.models import Evidence
+
+    ev = [Evidence(field="person", value=v, source_url="https://mfix.in/about", quote=v)
+          for v in ("Daniel carter | Founder & CEO", "Esther Howard | Owner", "Jane Doe | Director")]
+    assert pick_contacts(ev, ["Founder", "Owner"]) == []
