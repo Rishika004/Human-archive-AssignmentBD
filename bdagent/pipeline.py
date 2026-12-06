@@ -174,6 +174,12 @@ def run_pipeline(industry: str, city: str, target: int, settings, config, *, res
         top = stage("rank", lambda: rank(run, profile, store, cllm, target=target))
         finish("rank")
         echo(f"Ranked {len(top)} businesses.")
+        if settings.hunter_api_key:
+            from . import emails
+
+            n = emails.find_emails(run, store, settings, client, max_lookups=config.hunter_max_lookups,
+                                   offline=offline, echo=echo)
+            echo(f"Hunter: {n} personal emails confirmed on their pages.")
         write_csv(run, store, Path(out_dir))  # the list is safe on disk before any drafting
         _after_rank(run, profile, store, settings, config, cllm, client, stage, echo, finish=finish, send=send,
                     live=live,

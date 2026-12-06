@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     google_sheet_id: str | None = None
     # Tier 0+
     serper_api_key: str | None = None
+    hunter_api_key: str | None = None  # optional: personal emails seen on web pages
     # Tier 1
     gmail_credentials_file: str = "credentials.json"
     gmail_token_file: str = "token.json"
@@ -56,6 +57,7 @@ class Config(BaseModel):
     workers: int = 8  # businesses handled at the same time
     batch_size: int = 40  # candidates checked per round; stops once the target is met
     verify_threshold: int = 90
+    hunter_max_lookups: int = 15  # Hunter searches per run (free plan: 50 emails a month)
     prices: dict[str, float] = Field(default_factory=dict)
 
 

@@ -120,3 +120,22 @@ def test_offline_replay_needs_no_network_or_llm(tmp_path, fake_llm):
     a = list(csv.reader(open(tmp_path / "out" / first.id / "top_50.csv", encoding="utf-8-sig")))
     b = list(csv.reader(open(tmp_path / "out" / again.id / "top_50.csv", encoding="utf-8-sig")))
     assert [r[1:10] for r in a] == [r[1:10] for r in b]
+
+
+@respx.mock
+def test_hunter_runs_after_ranking_with_the_configured_cap(tmp_path, fake_llm, monkeypatch):
+    import bdagent.emails as emails
+
+    seen = {}
+
+    def fake_find(run, store, settings, client, *, max_lookups, offline=False, echo=None):
+        seen["ranked"] = sum(1 for b in store.businesses(run.id) if b.rank)
+        seen["cap"] = max_lookups
+        return 0
+    monkeypatch.setattr(emails, "find_emails", fake_find)
+    _profile(tmp_path)
+    _mock_sites()
+    settings = Settings(_env_file=None, google_places_api_key="k", hunter_api_key="h", db_path=str(tmp_path / "t.db"))
+    run_pipeline("Gadget Repair", "Hyderabad", 50, settings, Config(hunter_max_lookups=7),
+                 **_kw(tmp_path, fake_llm, lambda q, k, c: [_place(1), _place(2), _place(3)]))
+    assert seen["cap"] == 7 and seen["ranked"] >= 1
