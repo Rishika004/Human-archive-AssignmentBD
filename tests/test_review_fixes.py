@@ -187,13 +187,40 @@ def test_failed_fetch_is_not_cached(store):
 
 
 @respx.mock
-def test_serper_quota_raises(store):
+def test_serper_quota_raises(store, monkeypatch):
+    from bdagent.sources import search
     from bdagent.sources.places import QuotaError
     from bdagent.sources.search import cached_serper
 
-    respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(429, json={}))
+    monkeypatch.setattr(search, "_sleep", lambda s: None)
+    route = respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(429, json={}))
     with httpx.Client() as c, pytest.raises(QuotaError):
         cached_serper("q", "k", c, store)
+    assert route.call_count == 1 + len(search.RATE_LIMIT_WAITS)  # retried before giving up
+
+
+@respx.mock
+def test_serper_rate_limit_is_retried_not_treated_as_out_of_credits(store, monkeypatch):
+    from bdagent.sources import search
+
+    waits = []
+    monkeypatch.setattr(search, "_sleep", waits.append)
+    respx.post("https://google.serper.dev/search").mock(side_effect=[
+        httpx.Response(429, json={"message": "Too many requests"}),
+        httpx.Response(200, json={"organic": [{"title": "T", "link": "https://x.in", "snippet": "s"}]})])
+    with httpx.Client() as c:
+        assert search.cached_serper("q2", "k", c, store) == [{"title": "T", "link": "https://x.in", "snippet": "s"}]
+    assert waits and waits[0] >= 1
+
+
+def test_serper_calls_are_spaced_to_stay_under_five_a_second():
+    from bdagent.sources.search import Pacer
+
+    now, slept = [0.0], []
+    pacer = Pacer(per_second=4, clock=lambda: now[0], sleep=lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)))
+    for _ in range(5):
+        pacer.wait()
+    assert now[0] >= 1.0 - 1e-9  # 5 calls at 4 a second take at least a second
 
 
 def test_validation_and_gemini_errors_are_recoverable():
