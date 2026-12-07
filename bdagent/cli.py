@@ -211,7 +211,7 @@ BROWSER_DELAY_SECONDS = 3  # give the server a moment before opening the page
 
 @app.command()
 def ui(port: int = typer.Option(8501, help="Port for the local page")) -> None:
-    """Open the bdagent screen in your browser (safe mode only)."""
+    """Open the Outreach screen (Human Archive) in your browser (safe mode only)."""
     import os
     import subprocess
     import sys

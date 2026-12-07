@@ -1,19 +1,20 @@
-# Look of the bdagent screen (`bdagent ui` runs Streamlit from the repo root, so this file is picked up).
+# Look of the Outreach screen (`bdagent ui` runs Streamlit from the repo root, so this file is picked up).
+# Matches CallFlow's "Porcelain & Trust" palette: white surfaces, one trust blue, cool neutrals.
 [theme]
 base = "light"
-primaryColor = "#14213D"
+primaryColor = "#2563EB"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F5F6F8"
-textColor = "#2B3440"
-borderColor = "#D9DEE5"
-linkColor = "#14213D"
-baseRadius = "4px"
-font = "Public Sans:https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&display=swap, sans-serif"
+secondaryBackgroundColor = "#F5F7FD"
+textColor = "#1A1C1E"
+borderColor = "#E5E8F1"
+linkColor = "#1D4ED8"
+baseRadius = "10px"
+font = "Satoshi:https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap, Inter, sans-serif"
 baseFontSize = 15
 showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#F5F6F8"
+backgroundColor = "#FFFFFF"
 
 [client]
 toolbarMode = "minimal"
