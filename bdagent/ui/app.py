@@ -40,8 +40,9 @@ st.markdown("""
   --line: #E5E8F1; --alt: #F5F7FD;
   --shadow: 0 1px 3px rgba(15,23,42,.06), 0 4px 12px -4px rgba(15,23,42,.06);
 }
-html, body, p, li, label, input, textarea, button {font-family: 'Satoshi', Inter, sans-serif;}
-[data-testid="stIconMaterial"], .material-symbols-rounded {font-family: 'Material Symbols Rounded' !important;}
+/* Body font comes from .streamlit/config.toml. Never set font-family on spans or buttons here:
+   Streamlit's icons are ligature text ("keyboard_arrow_right") and need their own font. */
+[data-testid="stIconMaterial"] {font-family: 'Material Symbols Rounded' !important;}
 h1, h2, h3, h4 {font-family: 'General Sans', 'Satoshi', sans-serif !important; color: var(--ink); letter-spacing: -0.015em;}
 [data-testid="stHeader"] {background: transparent;}
 footer, [data-testid="stStatusWidget"] {visibility: hidden;}
@@ -55,9 +56,17 @@ footer, [data-testid="stStatusWidget"] {visibility: hidden;}
   color: var(--ink); margin: 0;}
 .oh-sub {color: var(--muted); margin: .45rem 0 1.4rem;}
 
-/* sidebar brand */
-.oh-brand {font-family: 'General Sans', sans-serif; font-weight: 600; font-size: 1.35rem; color: var(--ink); margin: 0;}
-.oh-brand-org {color: var(--blue); font-weight: 500; font-size: .95rem; margin: 0 0 .9rem;}
+/* sidebar brand: a gradient mark beside the product name, on a soft blue wash */
+.oh-brandbox {display: flex; align-items: center; gap: .8rem; padding: .95rem 1rem; margin: 0 0 1rem;
+  border-radius: 16px; border: 1px solid #DCE7FE;
+  background: linear-gradient(135deg, #EFF4FF 0%, #F5F3FF 100%); box-shadow: var(--shadow);}
+.oh-mark {flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #2563EB 0%, #6366F1 100%); color: #FFFFFF;
+  font-family: 'General Sans', sans-serif; font-weight: 600; font-size: 1.05rem; letter-spacing: .02em;
+  box-shadow: 0 6px 16px -6px rgba(37,99,235,.55);}
+.oh-brand {font-family: 'General Sans', sans-serif; font-weight: 600; color: var(--ink); margin: 0;
+  letter-spacing: -0.02em;}
+.oh-brand-org {color: #1D4ED8; font-weight: 500; margin: .1rem 0 0;}
 .oh-note {background: var(--alt); border: 1px solid var(--line); border-radius: 12px; padding: .8rem .9rem;
   color: var(--ink-2); font-size: .86rem; line-height: 1.45;}
 
@@ -93,7 +102,7 @@ footer, [data-testid="stStatusWidget"] {visibility: hidden;}
 
 /* Streamlit sets its own size on every <p>; ours must win. */
 [data-testid="stMarkdownContainer"] p.oh-title {font-size: 2.4rem !important; line-height: 1.12 !important;}
-[data-testid="stMarkdownContainer"] p.oh-brand {font-size: 1.35rem !important;}
+[data-testid="stMarkdownContainer"] p.oh-brand {font-size: 1.5rem !important; line-height: 1.1 !important;}
 [data-testid="stMarkdownContainer"] p.oh-biz {font-size: 1.15rem !important;}
 [data-testid="stMarkdownContainer"] p.oh-eyebrow, [data-testid="stMarkdownContainer"] p.oh-brand-org {font-size: .92rem !important;}
 [data-testid="stMarkdownContainer"] p.oh-card-meta, [data-testid="stMarkdownContainer"] span.oh-card-meta {font-size: .84rem !important;}
@@ -188,7 +197,8 @@ def run_with_progress(industry: str, cities: list[str], target: int, pool: int, 
 
 # ---------------- sidebar ----------------
 with st.sidebar:
-    st.markdown(f"<p class='oh-brand'>{APP_NAME}</p><p class='oh-brand-org'>{ORG_NAME}</p>", unsafe_allow_html=True)
+    st.markdown(f"<div class='oh-brandbox'><div class='oh-mark'>HA</div><div><p class='oh-brand'>{APP_NAME}</p>"
+                f"<p class='oh-brand-org'>{ORG_NAME}</p></div></div>", unsafe_allow_html=True)
     st.caption("Finds the businesses worth contacting, the person who decides, and the evidence for both.")
     choices = data.run_choices(store)
     labels = dict(choices)
