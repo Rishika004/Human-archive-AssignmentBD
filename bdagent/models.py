@@ -32,6 +32,7 @@ class Business(BaseModel):
     city: str
     locality: str | None = None
     num_sites: int = 1
+    brand_dealer: bool = False  # its listing linked to a brand's site: a name search finds the brand's staff
     rating: float | None = None
     review_count: int = 0
     worker_estimate: int | None = None

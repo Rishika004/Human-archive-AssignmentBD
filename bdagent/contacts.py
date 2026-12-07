@@ -164,7 +164,9 @@ def linkedin_people(company: str, city: str, serper_key: str | None, client, sto
         stem = (domain_of(website) or "").split(".")[0] if website else ""
         # Without the city, the domain alone is enough only when the org is this exact company: "Respawn" the
         # printer shop is not "Respawn Entertainment" the game studio.
-        exact = fuzz.ratio(normalise_text(company), normalise_text(org)) >= 85
+        # A title Google cut off ("... at Respawn ...") hides the rest of the company name, so it is not exact.
+        cut = org.rstrip().endswith(("...", "…"))
+        exact = not cut and fuzz.ratio(normalise_text(company), normalise_text(org)) >= 85
         if not any(w in text for w in _city_words(city)) and not (len(stem) > 3 and stem in text and exact):
             continue
         store.cache_page(link, title)  # the verifier checks the quote against this
@@ -189,7 +191,8 @@ def _contacts_one(b, run: Run, profile: Profile, store, settings, client, offlin
         for e in mca:
             store.add_evidence(b.id, e)
         people += mca
-    if settings.serper_api_key or offline:
+    # A brand's dealer often carries the brand's name; searching LinkedIn for it finds the brand's head office.
+    if (settings.serper_api_key or offline) and not b.brand_dealer:
         li = linkedin_people(b.name, b.city, settings.serper_api_key, client, store, website=b.website,
                              offline=offline, run_id=run.id)
         for e in li:

@@ -250,6 +250,7 @@ def test_discover_does_not_give_a_dealer_the_brands_website(store):
     p = load_profile("Repair and Servicing", "profiles")
     out = discover(run, "Delhi NCR", p, store, Settings(_env_file=None), None, 10, search=lambda *a: places)
     assert len(out) == 1 and out[0].website is None and out[0].phone == "+918889996577"
+    assert out[0].brand_dealer
 
 
 def test_training_institutes_are_not_targets():
@@ -286,3 +287,29 @@ def test_linkedin_match_on_domain_alone_needs_the_exact_company(store):
     with httpx.Client() as c:
         people = linkedin_people("Respawn", "Delhi NCR", "k", c, store, website="http://respawn.in/")
     assert [p.value for p in people] == ["Amit Shah | Owner"]
+
+
+@respx.mock
+def test_linkedin_title_cut_off_at_the_company_is_not_an_exact_match(store):
+    respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(200, json={"organic": [
+        {"title": "Ryan Lastimosa - Franchise Art Director at Respawn ...",
+         "link": "https://www.linkedin.com/in/ryanlastimosa",
+         "snippet": "Franchise Art Director at Respawn Entertainment. 20 years in AAA game development. respawn"},
+    ]}))
+    with httpx.Client() as c:
+        assert linkedin_people("Respawn", "Delhi NCR", "k", c, store, website="http://respawn.in/") == []
+
+
+@respx.mock
+def test_brand_dealer_gets_no_linkedin_people_searched_by_the_brand_name(store):
+    from bdagent.contacts import find_contacts
+
+    run = store.create_run("r", "Delhi NCR")
+    store.upsert_business(Business(id="b", run_id=run.id, name="Okinawa", city="Delhi NCR", phone="+919800000000",
+                                   brand_dealer=True, stage_done=["discover", "enrich"]))
+    route = respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(200, json={"organic": [
+        {"title": "Kenji Sumiyoshi - Executive Director - Okinawa", "link": "https://in.linkedin.com/in/k",
+         "snippet": "Okinawa Autotech Pvt Ltd. West Delhi, Delhi, India."}]}))
+    with httpx.Client() as c:
+        find_contacts(run, profile(), store, Settings(_env_file=None, serper_api_key="k"), c)
+    assert not route.called and store.contacts("b") == []

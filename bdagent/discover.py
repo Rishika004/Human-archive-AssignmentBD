@@ -204,6 +204,7 @@ def discover(run: Run, city: str, profile: Profile, store: Store, settings: Sett
             maps_url=head.get("googleMapsUri"), phone=normalise_phone(head.get("nationalPhoneNumber")),
             address=head.get("formattedAddress"), city=city, sub_type=type_of(name, head.get("types", []), query_of.get(head["id"], ""), profile),
             num_sites=len(group), rating=head.get("rating"),
+            brand_dealer=any(brand_page(name, p.get("websiteUri")) for p in group),
             review_count=sum(p.get("userRatingCount") or 0 for p in group), stage_done=["discover"],
         )
         store.upsert_business(b)
