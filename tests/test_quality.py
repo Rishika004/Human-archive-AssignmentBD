@@ -1,5 +1,9 @@
 """Quality fixes from the speed-test run: shop type from the shop's own site, non-targets dropped,
 and a code check on the why sentence."""
+import httpx
+import respx
+
+from bdagent.contacts import linkedin_people
 from bdagent.models import Business, Contact
 from bdagent.profile import Profile
 from bdagent.settings import Settings
@@ -217,3 +221,68 @@ def test_website_template_placeholder_names_are_not_people():
     ev = [Evidence(field="person", value=v, source_url="https://mfix.in/about", quote=v)
           for v in ("Daniel carter | Founder & CEO", "Esther Howard | Owner", "Jane Doe | Director")]
     assert pick_contacts(ev, ["Founder", "Owner"]) == []
+
+
+# ---------------- brand pages, institutes, wrong LinkedIn matches ----------------
+
+def test_brand_or_dealer_locator_page_is_not_the_shops_own_site():
+    from bdagent.discover import brand_page
+
+    assert brand_page("Hero Cycles Authorised Dealer - RK Cycle Traders India", "https://www.herocycles.com/")
+    assert brand_page("Okinawa", "https://dealers.okinawascooters.com/okinawa-green-energy-motors")
+    assert brand_page("Firefox Bikes", "https://stores.firefoxlife.com/firefox-bikes-rajesh-cycle")
+    assert brand_page("EPSON SERVICE CENTER", "https://www.epson.co.in/")
+    assert brand_page("Mobile Point", "https://www.samsung.com/in/support/service-center/")
+    # the shop's own site, even when it services a brand
+    assert not brand_page("Apple Authorised Service Provider - Conquer Ameerpet", "http://www.vconquer.com/")
+    assert not brand_page("World of Watches", "https://www.worldofwatchesindia.com/stores/mgf-metropolitan-mall")
+    assert not brand_page("Sharma Service Center", "https://sharmaservice.in/")
+
+
+def test_discover_does_not_give_a_dealer_the_brands_website(store):
+    from bdagent.discover import discover
+    from bdagent.profile import load_profile
+
+    run = store.create_run("r", "Delhi NCR")
+    places = [{"id": "p1", "displayName": {"text": "Hero Cycles Authorised Dealer - RK Cycle Traders India"},
+               "websiteUri": "https://www.herocycles.com/", "nationalPhoneNumber": "088899 96577",
+               "types": ["bicycle_store"], "userRatingCount": 40}]
+    p = load_profile("Repair and Servicing", "profiles")
+    out = discover(run, "Delhi NCR", p, store, Settings(_env_file=None), None, 10, search=lambda *a: places)
+    assert len(out) == 1 and out[0].website is None and out[0].phone == "+918889996577"
+
+
+def test_training_institutes_are_not_targets():
+    from bdagent.discover import _is_negative
+    from bdagent.profile import load_profile
+
+    p = load_profile("Repair and Servicing", "profiles")
+    for name in ("A K INFO INSTITUTE", "HITECH INSTITUTE | Mobile Repairing Institute Delhi",
+                 "Screen Fixer Mobile Repairing Institute", "Laptop Repairing Training Centre"):
+        assert _is_negative(name, p), name
+    assert not _is_negative("Sri Sai Mobiles", p)
+
+
+def test_profile_labels_are_not_person_names_and_mentors_are_not_decision_makers():
+    from bdagent.contacts import pick_contacts
+    from bdagent.models import Evidence
+
+    def person(v):
+        return Evidence(field="person", value=v, source_url="https://in.linkedin.com/in/x", quote=v)
+    titles = ["Founder", "Owner"]
+    assert pick_contacts([person("Teachers Ggn Sunil K Garg | Owner")], titles) == []
+    assert pick_contacts([person("Bhupinder Nanda | mentor")], titles) == []
+    assert [n for n, _, _ in pick_contacts([person("Sunil Garg | Owner")], titles)] == ["Sunil Garg"]
+
+
+@respx.mock
+def test_linkedin_match_on_domain_alone_needs_the_exact_company(store):
+    respx.post("https://google.serper.dev/search").mock(return_value=httpx.Response(200, json={"organic": [
+        {"title": "Ryan Lastimosa - Franchise Art Director - Respawn Entertainment | LinkedIn",
+         "link": "https://www.linkedin.com/in/ryanlastimosa", "snippet": "Los Angeles. respawn.com"},
+        {"title": "Amit Shah - Owner - Respawn | LinkedIn", "link": "https://in.linkedin.com/in/amit",
+         "snippet": "Owner at Respawn · respawn.in"},
+    ]}))
+    with httpx.Client() as c:
+        people = linkedin_people("Respawn", "Delhi NCR", "k", c, store, website="http://respawn.in/")
+    assert [p.value for p in people] == ["Amit Shah | Owner"]

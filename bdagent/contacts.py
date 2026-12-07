@@ -65,7 +65,8 @@ def looks_like_org(name: str) -> bool:
 # Titles that are not decision-makers, unless the title also says they lead ("Chief Executive Officer").
 JUNIOR_WORDS = {"deputy", "assistant", "associate", "executive", "engineer", "technician", "specialist", "intern",
                 "trainee", "sales", "support", "staff", "analyst", "coordinator", "representative", "consultant",
-                "developer", "designer", "accountant", "receptionist", "operator", "agent", "advisor"}
+                "developer", "designer", "accountant", "receptionist", "operator", "agent", "advisor", "mentor",
+                "investor", "student", "volunteer", "freelancer"}
 LEAD_WORDS = {"chief", "head", "founder", "cofounder", "owner", "proprietor", "director", "partner", "president",
               "ceo", "md", "chairman", "principal"}
 
@@ -87,6 +88,16 @@ PLACEHOLDER_NAMES = {
 }
 
 
+# Words in a profile label that is not a person's name ("Teachers Ggn Sunil K Garg").
+NON_NAME_WORDS = {"teacher", "teachers", "official", "store", "shop", "team", "admin", "careers", "jobs", "hr",
+                  "ggn", "ncr", "hyd", "delhi", "gurgaon", "gurugram", "noida", "hyderabad", "mobile", "mobiles",
+                  "repair", "service", "services", "support", "sales", "info", "contact"}
+
+
+def not_a_name(name: str) -> bool:
+    return any(w in NON_NAME_WORDS for w in norm_name(name).split())
+
+
 def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, str, list[str]]]:
     """Group the people found by name and order them best first. Company names are not people; a one-word
     name ("Abdul") is kept but never placed above someone with a full name. Junior titles ("Deputy Manager")
@@ -94,7 +105,8 @@ def pick_contacts(people: list[Evidence], titles: list[str]) -> list[tuple[str, 
     groups: list[dict] = []
     for e in people:
         name, title = _split(e.value)
-        if not norm_name(name) or looks_like_org(name) or is_junior(title) or norm_name(name) in PLACEHOLDER_NAMES:
+        if (not norm_name(name) or looks_like_org(name) or not_a_name(name) or is_junior(title)
+                or norm_name(name) in PLACEHOLDER_NAMES):
             continue
         for g in groups:
             if fuzz.token_sort_ratio(norm_name(name), g["key"]) >= 90:
@@ -150,7 +162,10 @@ def linkedin_people(company: str, city: str, serper_key: str | None, client, sto
             continue
         text = (title + " " + h["snippet"]).lower()
         stem = (domain_of(website) or "").split(".")[0] if website else ""
-        if not any(w in text for w in _city_words(city)) and not (len(stem) > 3 and stem in text):
+        # Without the city, the domain alone is enough only when the org is this exact company: "Respawn" the
+        # printer shop is not "Respawn Entertainment" the game studio.
+        exact = fuzz.ratio(normalise_text(company), normalise_text(org)) >= 85
+        if not any(w in text for w in _city_words(city)) and not (len(stem) > 3 and stem in text and exact):
             continue
         store.cache_page(link, title)  # the verifier checks the quote against this
         out.append(Evidence(field="person", value=f"{parts[0]} | {role}", source_url=link, quote=title))

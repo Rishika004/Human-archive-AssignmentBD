@@ -28,7 +28,40 @@ BRAND_HOSTS = {
     "hp.com", "dell.com", "lenovo.com", "asus.com", "acer.com", "whirlpoolindia.com", "godrej.com", "voltas.com",
     "daikinindia.com", "bluestarindia.com", "heromotocorp.com", "honda2wheelersindia.com", "tvsmotor.com",
     "bajajauto.com", "royalenfield.com", "kent.co.in", "aquaguard.com", "titan.co.in", "bata.in",
+    "herocycles.com", "okinawascooters.com", "firefoxlife.com", "avoncycles.com", "heroelectric.in", "olaelectric.com",
+    "atherenergy.com", "suzukimotorcycle.co.in", "yamaha-motor-india.com", "epson.co.in", "epson.com", "canon.co.in",
+    "nikon.co.in", "brother.in", "ricoh.co.in", "xerox.com", "kyoceradocumentsolutions.co.in", "philips.co.in",
+    "panasonic.com", "haier.com", "ifbappliances.com", "casio.com", "fossil.com",
 }
+
+# Store-locator pages a brand runs for its dealers ("dealers.okinawascooters.com/...").
+LOCATOR_HOST_PREFIXES = ("dealers.", "dealer.", "stores.", "store.", "locator.", "storelocator.")
+LOCATOR_PATHS = ("/stores/", "/store/", "/dealers/", "/dealer/", "/store-locator", "/storelocator", "/service-center")
+
+
+def _site_stem(domain: str) -> str:
+    """The name part of a domain: "stores.firefoxlife.com" -> "firefoxlife", "epson.co.in" -> "epson"."""
+    parts = [p for p in domain.split(".") if p not in {"www", "com", "co", "in", "net", "org", "app", "site"}]
+    return parts[-1] if parts else ""
+
+
+def brand_page(name: str, url: str | None) -> bool:
+    """True when the listing's website is a brand's page (its own site or a dealer locator), not the shop's.
+    A dealer given the brand's site would get the brand's executives as its contacts."""
+    dom = domain_of(url)
+    if not dom:
+        return False
+    if any(dom == h or dom.endswith("." + h) for h in BRAND_HOSTS) or dom.startswith(LOCATOR_HOST_PREFIXES):
+        return True
+    stem, flat = _site_stem(dom), normalise_name(name).replace(" ", "")
+    own = bool(stem) and (stem in flat or flat in stem)
+    if not own and any(p in urlparse(url).path.lower() for p in LOCATOR_PATHS):
+        return True
+    m = re.search(r"\bauthori[sz]ed\b", name, re.I)  # "Hero Cycles Authorised Dealer - RK Cycle Traders"
+    if m:
+        brand = normalise_name(name[:m.start()]).replace(" ", "")
+        return bool(brand and stem) and (stem in brand or brand in stem)
+    return False
 
 
 def normalise_phone(p: str | None) -> str | None:
@@ -164,7 +197,8 @@ def discover(run: Run, city: str, profile: Profile, store: Store, settings: Sett
         name = head.get("displayName", {}).get("text", "").strip()
         if not name or _is_negative(name, profile) or _is_place_name(name, city, profile):
             continue
-        website = next((p["websiteUri"] for p in group if p.get("websiteUri") and not _shared(domain_of(p["websiteUri"]))), None)
+        website = next((p["websiteUri"] for p in group if p.get("websiteUri") and not _shared(domain_of(p["websiteUri"]))
+                        and not brand_page(name, p["websiteUri"])), None)
         b = Business(
             id=new_id(), run_id=run.id, name=name, place_id=head["id"], website=website,
             maps_url=head.get("googleMapsUri"), phone=normalise_phone(head.get("nationalPhoneNumber")),
