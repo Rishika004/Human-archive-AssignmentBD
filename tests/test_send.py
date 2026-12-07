@@ -163,3 +163,14 @@ def test_guessed_email_is_never_sent_to_live(store, settings_with_tests):
     run = _setup(store, email_status="pattern_mx")
     _, em, _ = _go(store, run, settings_with_tests, live=True)
     assert em.sent == [] and any(e.type == "no_address" for e in store.events("b0"))
+
+
+def test_linkedin_sender_gets_a_web_client_when_none_is_passed(tmp_path):
+    """The screen's Send button calls send_due without a client; LinkedIn must still be able to call Unipile."""
+    from bdagent.send import default_senders
+    from bdagent.settings import Settings
+
+    s = Settings(_env_file=None, unipile_api_key="k", unipile_dsn="api1.unipile.com:1", unipile_account_id="a",
+                 gmail_credentials_file=str(tmp_path / "none.json"), gmail_token_file=str(tmp_path / "none2.json"))
+    sender = default_senders(s, None)["linkedin"]
+    assert sender.client is not None and hasattr(sender.client, "get")

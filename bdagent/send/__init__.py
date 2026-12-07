@@ -23,8 +23,10 @@ def default_senders(settings, client) -> dict:
         from .gmail import GmailSender
         out["email"] = GmailSender(settings)
     if settings.unipile_api_key and settings.unipile_dsn and settings.unipile_account_id:
+        import httpx
+
         from .unipile import UnipileSender
-        out["linkedin"] = UnipileSender(settings, client)
+        out["linkedin"] = UnipileSender(settings, client or httpx.Client())  # the screen passes no client
     return out
 
 

@@ -105,3 +105,11 @@ def test_review_skip_leaves_unapproved(store, fake_llm):
     run = _ranked(store)
     draft_all(run, profile(), store, Settings(_env_file=None), fake_llm({"Drafts": DRAFT}))
     assert review(run, store, auto_approve=False, ask=lambda _: "s", echo=lambda *a, **k: None) == 0
+
+
+def test_opt_out_line_is_not_added_twice_when_it_sits_before_the_signature():
+    from bdagent.draft import OPT_OUT, _with_opt_out
+
+    body = f"Hi Pavan,\n\nCan we talk this week?\n{OPT_OUT}\n\nOutreach Team\nHuman Archive"
+    assert _with_opt_out(body).count(OPT_OUT) == 1
+    assert _with_opt_out("Hi Pavan,\n\nCan we talk?").endswith(OPT_OUT)

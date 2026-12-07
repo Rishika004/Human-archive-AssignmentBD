@@ -87,7 +87,7 @@ def _no_links(text: str) -> str:
 
 def _with_opt_out(body: str) -> str:
     body = body.rstrip()
-    return body if body.endswith(OPT_OUT) else f"{body}\n\n{OPT_OUT}"
+    return body if OPT_OUT in body else f"{body}\n\n{OPT_OUT}"  # the writer may put it before the signature
 
 
 def draft_for(b: Business, primary: Contact, facts: list[Evidence], profile: Profile, settings, llm) -> Drafts:
