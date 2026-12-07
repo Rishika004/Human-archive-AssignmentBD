@@ -205,8 +205,8 @@ with st.sidebar:
     if "pending_run" in st.session_state:
         st.session_state["run"] = st.session_state.pop("pending_run")
     run_id = st.selectbox("Search", list(labels), format_func=labels.get, key="run") if choices else None
-    st.markdown("<div class='oh-note'><b>Safe mode</b><br>Messages go only to the test inbox and test LinkedIn "
-                "profile, never to the businesses listed.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='oh-note'><b>Test mode is on</b><br>Messages go to the test inbox and test LinkedIn "
+                "profile, so you see exactly what each business would receive.</div>", unsafe_allow_html=True)
 
 run = store.get_run(run_id) if run_id else None
 if run:

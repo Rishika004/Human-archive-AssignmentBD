@@ -17,36 +17,119 @@ Give it an **industry** and a **city**. It finds real businesses there, checks e
 
 `bdagent doctor` shows which tiers work with the keys you have, and exactly how to get each missing one.
 
-## Quick start (Tier 0, about 5 minutes)
+## How to run it, step by step
 
-Needs Python 3.12+.
+You need **Python 3.12 or newer** and **git**. Keys are never in this repository: you put your own in a local `.env` file, which git ignores.
+
+### 1. Get the code and install
 
 **Windows (PowerShell)**
 ```powershell
-git clone <repo-url> bd-agent
-cd bd-agent
+git clone https://github.com/Rishika004/Human-archive-AssignmentBD.git
+cd Human-archive-AssignmentBD
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -e .
+pip install -e ".[ui]"
 copy .env.example .env
-notepad .env        # fill ANTHROPIC_API_KEY (or GEMINI_API_KEY) and GOOGLE_PLACES_API_KEY
-bdagent doctor
-bdagent run --industry "Repair and Servicing" --city "Hyderabad"
 ```
+If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
 **macOS / Linux**
 ```bash
-git clone <repo-url> bd-agent && cd bd-agent
+git clone https://github.com/Rishika004/Human-archive-AssignmentBD.git
+cd Human-archive-AssignmentBD
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e .
-cp .env.example .env && nano .env
-bdagent doctor
-bdagent run --industry "Repair and Servicing" --city "Hyderabad"
+pip install -e ".[ui]"
+cp .env.example .env
 ```
 
-The run prints its **run id** first. The results go to `output/<run_id>/`: `top_50.csv`, `evidence.csv`, `needs_review.csv`, `rejected.csv` and `outreach_log.csv`. If `GOOGLE_SERVICE_ACCOUNT_FILE` points at a service-account JSON, the same five tabs are also published as a Google Sheet shared with `SHEET_SHARE_EMAIL`. If creating a sheet fails with a Drive storage-quota error, make an empty sheet yourself, share it (Editor) with the service account's email, and put its id in `GOOGLE_SHEET_ID`.
+### 2. Add the minimum keys (Tier 0)
 
-Several cities in one run: `--city "Delhi NCR,Hyderabad"`. The candidate pool is split across them and the best 50 overall are kept.
+Open `.env` in any editor and fill in:
+
+| Key | Where to get it | Cost |
+|---|---|---|
+| `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (or [console.anthropic.com](https://console.anthropic.com/settings/keys)) | Gemini has a free tier |
+| `GOOGLE_PLACES_API_KEY` | Google Cloud Console: create a project, enable **Places API (New)**, then APIs & Services > Credentials > Create API key | Monthly free credit |
+| `SERPER_API_KEY` (recommended) | [serper.dev](https://serper.dev) | 2,500 free searches |
+
+Also set `SENDER_NAME` and `SENDER_ORG` to your own name and organisation.
+
+### 3. Check the setup
+
+```bash
+bdagent doctor
+```
+It lists every capability as ready or missing, with the exact variable to add and where to get it.
+
+### 4. Run it
+
+**From the web screen** (easiest):
+```bash
+bdagent ui
+```
+This opens `http://localhost:8501`. Type an industry and one or more cities, press **Start search** and watch the progress. Then:
+- **Prospects** shows the ranked list; pick a business to see every fact with its source link and quote.
+- **Outreach** shows each first email and LinkedIn note in an editable box. Approve the ones you want, then press **Send approved messages**.
+- **Summary** shows the counts, cost and what was sent.
+
+**From the command line:**
+```bash
+bdagent run --industry "Repair and Servicing" --city "Delhi NCR,Hyderabad"
+```
+The run prints its **run id** first. A full run for two cities takes about 10 to 15 minutes. If it stops (quota, network), continue with `bdagent run --resume <run_id>`.
+
+### 5. Find the results
+
+Everything is written to `output/<run_id>/`:
+
+| File | What is in it |
+|---|---|
+| `top_50.csv` | The ranked list with every column from the brief |
+| `evidence.csv` | Every fact with its source URL and the exact quote |
+| `needs_review.csv` | Businesses with no named decision-maker yet |
+| `rejected.csv` | Businesses dropped, with the reason |
+| `outreach_log.csv` | Every drafted and sent message |
+
+Import the CSVs into Google Sheets (File > Import), or set up the optional service account below so the agent publishes the Sheet itself.
+
+### 6. Optional: publish straight to Google Sheets
+
+1. In Google Cloud Console, enable the **Google Sheets API** and **Google Drive API**.
+2. IAM & Admin > Service accounts > Create; then Keys > Add key > JSON. Save it in the project folder as `service_account.json`.
+3. In `.env` set `GOOGLE_SERVICE_ACCOUNT_FILE=service_account.json` and `SHEET_SHARE_EMAIL=` your Google account.
+4. If creating a sheet fails with a storage-quota error, make an empty sheet yourself, share it (Editor) with the service account's email, and put its id in `GOOGLE_SHEET_ID`.
+
+### 7. Optional: turn on sending (safe mode)
+
+Safe mode is always on in the web screen: **every message goes to your own test contacts**, never to the businesses. Fill these in `.env` first:
+```
+TEST_EMAIL=          your own inbox (use a different one from the Gmail you send from, so replies are detected)
+TEST_LINKEDIN_URL=   your own or a friend's LinkedIn profile URL
+```
+
+**Email (Gmail API):**
+1. In Google Cloud Console, enable the **Gmail API**.
+2. APIs & Services > OAuth consent screen: choose External and add your Gmail as a test user.
+3. Credentials > Create credentials > OAuth client ID > **Desktop app**. Download the JSON as `credentials.json` into the project folder.
+4. The first send opens a browser to sign in to Gmail; this creates `token.json`. Both files stay local and are git-ignored.
+
+**LinkedIn (Unipile):**
+1. Sign up at [unipile.com](https://www.unipile.com) and connect your LinkedIn account in the dashboard.
+2. Copy the API key to `UNIPILE_API_KEY`, the DSN (for example `api8.unipile.com:13851`) to `UNIPILE_DSN`, and the connected account's id to `UNIPILE_ACCOUNT_ID`.
+
+Then send from the web screen (Outreach tab), or from the command line:
+```bash
+bdagent run --industry "Repair and Servicing" --city "Hyderabad" --send
+bdagent followup        # once a day: checks replies and sends the follow-ups that are due
+```
+
+### 8. Run the tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
 
 ## Run a new industry (the Monday test)
 
@@ -119,11 +202,12 @@ On day 2, High and Medium businesses that have not replied are pushed to a CallF
 
 One-time setup: a **separate demo workspace** in CallFlow, an API key (`CALLFLOW_API_KEY`), and a RUNNING voice campaign (`CALLFLOW_CAMPAIGN_ID`). Its script must open by saying it is an AI calling for `SENDER_ORG`, explain the 1–2 day paid recording, and ask for a callback time. `CALLFLOW_BASE_URL` defaults to `https://api.callflow.ai`.
 
-## See it without any keys (`--offline`)
+## Replay a run without keys (`--offline`)
 
-Every web page, search result and LLM answer from a run is cached in SQLite. `bdagent export --run <run_id> --out samples/<name>` writes a run's CSVs plus that cache as `cache.json`; the committed sample, so you can replay it with no keys and no network:
+Every web page, search result and LLM answer from a run is cached in SQLite. Export a finished run, then replay it with no keys and no network:
 ```bash
-bdagent run --industry "Repair and Servicing" --city "Hyderabad" --offline --cache-file samples/repair-hyderabad/cache.json
+bdagent export --run <run_id> --out samples/my-run
+bdagent run --industry "Repair and Servicing" --city "Hyderabad" --offline --cache-file samples/my-run/cache.json
 ```
 
 ## Numbers for the write-up
