@@ -215,7 +215,7 @@ else:
     head, sub = "Prospect research", "Choose an industry and a city to build a checked, ranked list."
 st.markdown(f"<p class='oh-eyebrow'>{APP_NAME} · {ORG_NAME}</p><p class='oh-title'>{esc(head)}</p>"
             f"<p class='oh-sub'>{esc(sub)}</p>", unsafe_allow_html=True)
-tab_results, tab_outreach, tab_stats, tab_run = st.tabs(["Prospects", "Outreach", "Summary", "New search"])
+tab_run, tab_results, tab_outreach, tab_stats = st.tabs(["New search", "Prospects", "Outreach", "Summary"])
 
 # ---------------- New search ----------------
 with tab_run:
