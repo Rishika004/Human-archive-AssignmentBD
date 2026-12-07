@@ -1,4 +1,4 @@
-# bdagent
+# Human Archive Outreach Agent
 
 Give it an **industry** and a **city**. It finds real businesses there, checks every fact against the page it came from, finds the person who can say yes (plus a backup), ranks them, and writes a 50-row Google Sheet with an Evidence tab. With `--send` it also sends the first email and LinkedIn message and the follow-ups. In safe mode, which is the default, those go **to your own test contacts**.
 
