@@ -85,7 +85,7 @@ def test_linkedin_reply_cancels_pending_email(store, settings_with_tests):
 def test_day3_sends_bump_not_day6_dm(store, settings_with_tests):
     _setup(store)
     out, em, li = _go(store, settings_with_tests, 3)
-    assert [s[2] for s in em.sent] == ["e3"] and li.dms == []
+    assert [s[2].split("\n\n", 1)[-1] for s in em.sent] == ["e3"] and li.dms == []  # after the test-send note
 
 
 def test_after_day10_nothing_left(store, settings_with_tests):

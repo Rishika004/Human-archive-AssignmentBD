@@ -15,6 +15,21 @@ def _aware(d: datetime) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+INVITE_LIMIT = 300  # LinkedIn's limit for a connection note
+
+
+def with_test_note(body: str, contact, business, *, live: bool, limit: int | None = None) -> str:
+    """In safe mode the message goes to a test contact but was written for someone else ("Hi Pavan"), so say who.
+    The stored message is not changed: it stays exactly what the business would receive."""
+    if live or contact is None or business is None:
+        return body
+    who = ", ".join(x for x in (contact.name, contact.title, business.name) if x)
+    text = f"Test send: written for {who}.\n\n{body}"
+    if limit and len(text) > limit:
+        text = text[:limit - 1].rstrip() + "…"
+    return text
+
+
 def default_senders(settings, client) -> dict:
     from pathlib import Path
 
@@ -99,20 +114,21 @@ def send_due(run, store, settings, config, *, live: bool, now: datetime | None =
         if not first:
             sleep(random.uniform(20, 90))
         first = False
+        text = with_test_note(m.body, contact, b, live=live)
         try:
             if m.channel == "email":
                 thread = next((x.thread_id for x in sent if x.channel == "email" and x.thread_id), None)
-                m.external_id, m.thread_id = sender.send(to, m.subject or "", m.body, thread)
+                m.external_id, m.thread_id = sender.send(to, m.subject or "", text, thread)
             elif m.channel == "linkedin_invite" and sender.is_connected(to):
-                m.thread_id = m.external_id = sender.send_dm(to, m.body)
+                m.thread_id = m.external_id = sender.send_dm(to, text)
             elif m.channel == "linkedin_invite":
-                m.external_id = sender.invite(to, m.body)
+                m.external_id = sender.invite(to, with_test_note(m.body, contact, b, live=live, limit=INVITE_LIMIT))
             else:
                 if not sender.is_connected(to):
                     event(m, "linkedin_not_connected")
                     counts["skipped"] += 1
                     continue
-                m.thread_id = m.external_id = sender.send_dm(to, m.body)
+                m.thread_id = m.external_id = sender.send_dm(to, text)
         except Exception as exc:  # noqa: BLE001 - one failed send must not stop the rest
             event(m, "send_failed", error=str(exc)[:300])
             echo(f"Send failed for {biz[m.business_id].name} ({m.channel}): {exc}")

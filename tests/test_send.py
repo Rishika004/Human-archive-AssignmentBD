@@ -87,7 +87,8 @@ def test_invite_cap(store, settings_with_tests):
 def test_already_connected_invite_becomes_dm(store, settings_with_tests):
     run = _setup(store)
     _, _, li = _go(store, run, settings_with_tests, li=FakeLinkedIn(connected=True))
-    assert li.invites == [] and li.dms == [("https://www.linkedin.com/in/me-test", "Note")]
+    assert li.invites == [] and [(u, t.split("\n\n", 1)[-1]) for u, t in li.dms] == [
+        ("https://www.linkedin.com/in/me-test", "Note")]  # after the test-send note
 
 
 def test_suppressed_recipient_skipped(store, settings_with_tests):
@@ -174,3 +175,30 @@ def test_linkedin_sender_gets_a_web_client_when_none_is_passed(tmp_path):
                  gmail_credentials_file=str(tmp_path / "none.json"), gmail_token_file=str(tmp_path / "none2.json"))
     sender = default_senders(s, None)["linkedin"]
     assert sender.client is not None and hasattr(sender.client, "get")
+
+
+
+def test_safe_mode_sends_say_who_the_message_was_written_for(store, settings_with_tests):
+    run = _setup(store)
+    c = store.contacts("b0")[0]
+    store.upsert_contact(c.model_copy(update={"title": "CEO"}))
+    _, em, li = _go(store, run, settings_with_tests, li=FakeLinkedIn(connected=True))
+    note = "Test send: written for Ravi Kumar, CEO, Biz0."
+    assert em.sent[0][2] == note + "\n\nHello"
+    assert li.dms[0][1] == note + "\n\nNote"
+    m = next(m for m in store.messages(run.id) if m.id == "e0")
+    assert m.body == "Hello"  # the stored message stays exactly as the business would get it
+
+
+def test_safe_mode_invite_note_stays_within_linkedins_300_characters(store, settings_with_tests):
+    run = _setup(store)
+    m = next(m for m in store.messages(run.id) if m.id == "l0")
+    store.update_message(m.model_copy(update={"body": "x" * 290}))
+    _, _, li = _go(store, run, settings_with_tests)
+    assert len(li.invites[0][1]) <= 300 and li.invites[0][1].startswith("Test send")
+
+
+def test_live_sends_have_no_test_note(store, settings_with_tests, monkeypatch):
+    from bdagent.send import with_test_note
+
+    assert with_test_note("Hello", None, None, live=True) == "Hello"
