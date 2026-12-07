@@ -1,0 +1,26 @@
+# Look of the bdagent screen (`bdagent ui` runs Streamlit from the repo root, so this file is picked up).
+[theme]
+base = "light"
+primaryColor = "#14213D"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F6F8"
+textColor = "#2B3440"
+borderColor = "#D9DEE5"
+linkColor = "#14213D"
+baseRadius = "4px"
+font = "Public Sans:https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&display=swap, sans-serif"
+baseFontSize = 15
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#F5F6F8"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+# Only this computer can open the screen.
+address = "localhost"
+
+[browser]
+gatherUsageStats = false

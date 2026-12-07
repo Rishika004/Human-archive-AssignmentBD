@@ -17,7 +17,7 @@ def db(tmp_path, monkeypatch):
     path = tmp_path / "ui.db"
     monkeypatch.setenv("BDAGENT_DB", str(path))
     for k in ("TEST_EMAIL", "TEST_LINKEDIN_URL", "TEST_PHONE"):
-        monkeypatch.delenv(k, raising=False)
+        monkeypatch.setenv(k, "")  # empty beats a real value in .env
     return path
 
 
